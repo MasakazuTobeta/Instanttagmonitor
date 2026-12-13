@@ -1,6 +1,6 @@
 # タグ検出アプリ
 
-スマートフォンのカメラ映像からAprilTagとArUcoを検出するReactアプリです。Web Worker内のWASMで検出し、IDと四隅を映像に重ねます。
+スマートフォンのカメラ映像からAprilTagとArUcoを検出するReactアプリです。Web Worker内のWASMで検出し、IDと四隅を映像に重ねます。枠線はAprilTagが緑、ArUcoが青です。
 
 tag36h11には[ArUco3-CUDA](https://github.com/MasakazuTobeta/ArUco3-CUDA)のCPU動画検出器、ArUcoには同リポジトリのCPU検出器を使用します。組み込み版は `901fca55090feaea5378b10c67c3a008863258fc` に固定しています。
 

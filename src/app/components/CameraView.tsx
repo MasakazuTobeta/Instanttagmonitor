@@ -413,7 +413,9 @@ export function CameraView({
     clearCanvas();
 
     detections.forEach(detection => {
-      ctx.strokeStyle = '#22c55e';
+      const isArUco = detection.tagType === 'ArUco';
+      const color = isArUco ? '#38bdf8' : '#22c55e';
+      ctx.strokeStyle = color;
       ctx.lineWidth = 3;
       ctx.beginPath();
       detection.corners.forEach((corner, index) => {
@@ -426,7 +428,7 @@ export function CameraView({
       ctx.closePath();
       ctx.stroke();
 
-      ctx.fillStyle = '#22c55e';
+      ctx.fillStyle = color;
       detection.corners.forEach(corner => {
         ctx.beginPath();
         ctx.arc(corner[0], corner[1], 4, 0, 2 * Math.PI);
@@ -439,13 +441,13 @@ export function CameraView({
       ctx.fillStyle = 'rgba(3, 7, 18, 0.82)';
       ctx.fillRect(anchorX - 4, anchorY, 156, 48);
 
-      ctx.fillStyle = '#00ff00';
+      ctx.fillStyle = color;
       ctx.textAlign = 'left';
       ctx.textBaseline = 'top';
       ctx.font = 'bold 14px sans-serif';
       ctx.fillText(`ID ${detection.id}`, anchorX + 8, anchorY + 8);
 
-      ctx.fillStyle = '#bbf7d0';
+      ctx.fillStyle = isArUco ? '#bae6fd' : '#bbf7d0';
       ctx.font = '12px sans-serif';
       ctx.fillText(
         detection.family ?? 'Unknown family',
