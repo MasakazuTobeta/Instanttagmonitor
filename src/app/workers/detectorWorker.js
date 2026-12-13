@@ -1,217 +1,200 @@
-const DETECTOR_BASE_URL = new URL('../vendor/apriltag/', self.location.href);
-const DETECTOR_SCRIPT_URL = new URL('apriltag_wasm.js', DETECTOR_BASE_URL).toString();
+const APRILTAG_BASE_URL = new URL('../vendor/apriltag/', self.location.href);
+const SQUARE_TAG_BASE_URL = new URL('../vendor/squaretag/', self.location.href);
 const textDecoder = new TextDecoder();
-const REALTIME_DETECTOR_FAMILIES = [
-  'tag36h11',
-  'tag25h9',
-  'tag16h5',
-  'tagCircle21h7',
-  'tagCircle49h12',
-  'tagStandard41h12',
-  'tagStandard52h13',
+const APRILTAG_FAMILIES = [
+  'tag36h11', 'tag25h9', 'tag16h5', 'tagCircle21h7', 'tagCircle49h12',
+  'tagStandard41h12', 'tagStandard52h13',
 ];
-const REALTIME_DETECTOR_FAMILY_MASKS = {
-  tag36h11: 1 << 0,
-  tag25h9: 1 << 1,
-  tag16h5: 1 << 2,
-  tagCircle21h7: 1 << 3,
-  tagCircle49h12: 1 << 4,
-  tagStandard41h12: 1 << 5,
-  tagStandard52h13: 1 << 6,
-};
+const ARUCO_FAMILIES = [4, 5, 6, 7].flatMap(size =>
+  [50, 100, 250, 1000].map(count => `DICT_${size}X${size}_${count}`),
+);
+const FAMILIES = [...APRILTAG_FAMILIES, ...ARUCO_FAMILIES];
+const FAMILY_MASKS = Object.fromEntries(FAMILIES.map((family, index) => [family, 1 << index]));
+const SQUARE_TAG_MASK = FAMILY_MASKS.tag36h11 | ARUCO_FAMILIES.reduce(
+  (mask, family) => mask | FAMILY_MASKS[family], 0,
+);
 
-let detectorPromise = null;
-let detectorUnavailable = false;
-let currentProfile = '';
-let currentFamilyMask = 0;
-
-function getSelectedFamilies(settings) {
-  if (settings.families === 'all') {
-    return REALTIME_DETECTOR_FAMILIES;
-  }
-
-  return settings.families.filter(family => family in REALTIME_DETECTOR_FAMILY_MASKS);
-}
-
-function getFamilyMask(settings) {
-  return getSelectedFamilies(settings).reduce(
-    (mask, family) => mask | REALTIME_DETECTOR_FAMILY_MASKS[family],
-    0,
-  );
-}
-
-function selectionSupported(settings) {
-  return getFamilyMask(settings) !== 0;
-}
-
-function getDetectorOptions(settings) {
-  switch (settings.performanceProfile) {
-    case 'battery':
-      return {
-        quad_decimate: 2.5,
-        quad_sigma: 0.0,
-      };
-    case 'precision':
-      return {
-        quad_decimate: 1.0,
-        quad_sigma: 0.0,
-      };
-    case 'balanced':
-    default:
-      return {
-        quad_decimate: 2.0,
-        quad_sigma: 0.0,
-      };
-  }
-}
-
-async function loadDetector() {
-  if (detectorUnavailable) {
-    return null;
-  }
-
-  if (!detectorPromise) {
-    detectorPromise = (async () => {
-      importScripts(DETECTOR_SCRIPT_URL);
-
-      if (typeof AprilTagWasm !== 'function') {
-        throw new Error('AprilTagWasm global was not loaded');
+function loadRuntime(baseUrl, file, globalName, prefix) {
+  let promise;
+  return () => {
+    promise ??= (async () => {
+      importScripts(new URL(file, baseUrl).toString());
+      const factory = self[globalName];
+      if (typeof factory !== 'function') {
+        throw new Error(`${globalName} was not loaded`);
       }
-
-      const module = await AprilTagWasm({
-        locateFile(path) {
-          return new URL(path, DETECTOR_BASE_URL).toString();
-        },
+      const module = await factory({
+        locateFile: path => new URL(path, baseUrl).toString(),
       });
-
-      const detector = {
+      const init = module.cwrap(`${prefix}_init`, 'number', []);
+      init();
+      return {
         module,
-        init: module.cwrap('atagjs_init', 'number', []),
-        setDetectorOptions: module.cwrap(
-          'atagjs_set_detector_options',
-          'number',
-          ['number', 'number', 'number', 'number', 'number', 'number', 'number'],
-        ),
-        setDetectorFamilies: module.cwrap('atagjs_set_detector_families', 'number', ['number']),
-        setImageBuffer: module.cwrap('atagjs_set_img_buffer', 'number', ['number', 'number', 'number']),
-        detectRaw: module.cwrap('atagjs_detect', 'number', []),
+        familyMask: null,
+        profile: null,
+        setFamilies: module.cwrap(`${prefix}_set_detector_families`, 'number', ['number']),
+        setImageBuffer: module.cwrap(`${prefix}_set_img_buffer`, 'number', ['number', 'number', 'number']),
+        detect: module.cwrap(`${prefix}_detect`, 'number', []),
+        setOptions: module.cwrap(`${prefix}_set_detector_options`, 'number',
+          ['number', 'number', 'number', 'number', 'number', 'number', 'number']),
       };
+    })();
+    return promise;
+  };
+}
 
-      detector.init();
-      return detector;
-    })().catch(error => {
-      detectorUnavailable = true;
-      console.error('AprilTag detector initialization failed.', error);
-      return null;
+const loadAprilTag = loadRuntime(APRILTAG_BASE_URL, 'apriltag_wasm.js', 'AprilTagWasm', 'atagjs');
+let squareTagPromise;
+function loadSquareTag() {
+  squareTagPromise ??= (async () => {
+    importScripts(new URL('square_tag_wasm.js', SQUARE_TAG_BASE_URL).toString());
+    if (typeof self.SquareTagWasm !== 'function') {
+      throw new Error('SquareTagWasm was not loaded');
+    }
+    const module = await self.SquareTagWasm({
+      locateFile: path => new URL(path, SQUARE_TAG_BASE_URL).toString(),
     });
-  }
-
-  return detectorPromise;
+    if (module.cwrap('st_init', 'number', [])() !== 1) {
+      throw new Error('Square-tag detector initialization failed');
+    }
+    return {
+      module,
+      squareTag: true,
+      familyMask: null,
+      setFamilies: module.cwrap('st_set_families', 'number', ['number']),
+      setImageBuffer: module.cwrap('st_set_img_buffer', 'number', ['number', 'number', 'number']),
+      detect: module.cwrap('st_detect', 'number', []),
+      reset: module.cwrap('st_reset', null, []),
+    };
+  })();
+  return squareTagPromise;
 }
 
-function applyDetectorOptions(detector, settings) {
-  const profile = settings.performanceProfile;
-  if (profile === currentProfile) {
-    return;
+function readDetections(detector, job) {
+  const pointer = detector.setImageBuffer(job.width, job.height, job.width);
+  if (!pointer) {
+    throw new Error('Detector could not allocate the grayscale frame');
   }
-
-  currentProfile = profile;
-  const options = getDetectorOptions(settings);
-  detector.setDetectorOptions(
-    options.quad_decimate,
-    options.quad_sigma,
-    1,
-    1,
-    0,
-    0,
-    0,
-  );
-}
-
-function applyFamilySelection(detector, settings) {
-  const familyMask = getFamilyMask(settings);
-  if (familyMask === currentFamilyMask) {
-    return;
+  detector.module.HEAPU8.set(new Uint8Array(job.grayscale), pointer);
+  const result = detector.detect();
+  if (!result) {
+    throw new Error('Tag detection failed');
   }
-
-  currentFamilyMask = familyMask;
-  detector.setDetectorFamilies(familyMask);
-}
-
-function parseDetections(detector, grayscale, width, height) {
-  const bufferPointer = detector.setImageBuffer(width, height, width);
-  detector.module.HEAPU8.set(grayscale, bufferPointer);
-
-  const resultPointer = detector.detectRaw();
-  const jsonLength = detector.module.getValue(resultPointer, 'i32');
-
-  if (!jsonLength) {
+  const length = detector.module.getValue(result, 'i32');
+  if (!length) {
+    if (detector.squareTag) {
+      throw new Error('Square-tag detection failed');
+    }
     return [];
   }
-
-  const jsonPointer = detector.module.getValue(resultPointer + 4, 'i32');
-  const jsonView = new Uint8Array(detector.module.HEAPU8.buffer, jsonPointer, jsonLength);
-  const detections = JSON.parse(textDecoder.decode(jsonView));
-
-  return detections.map(detection => ({
+  const json = detector.module.getValue(result + 4, 'i32');
+  const bytes = new Uint8Array(detector.module.HEAPU8.buffer, json, length);
+  return JSON.parse(textDecoder.decode(bytes)).map(detection => ({
     id: detection.id,
-    tagType: 'AprilTag',
+    tagType: detection.family.startsWith('DICT_') ? 'ArUco' : 'AprilTag',
     family: detection.family,
     corners: detection.corners.map(corner => [corner.x, corner.y]),
   }));
 }
 
-self.onmessage = async event => {
-  if (event.data.type !== 'detect') {
-    return;
+function configureFamilies(detector, mask) {
+  if (mask !== detector.familyMask) {
+    const status = detector.setFamilies(mask);
+    if (detector.squareTag && status !== 1) {
+      throw new Error('Square-tag family configuration failed');
+    }
+    detector.familyMask = mask;
   }
+}
 
-  if (!selectionSupported(event.data.settings)) {
-    self.postMessage({
-      type: 'result',
-      frame: event.data.frame,
-      detections: [],
-      backend: 'unavailable',
-    });
-    return;
+function sameQuadrilateral(first, second) {
+  const squaredDistance = (a, b) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2;
+  const shortestSideSquared = Math.min(...[first, second].flatMap(corners =>
+    corners.map((point, index) => squaredDistance(point, corners[(index + 1) % 4])),
+  ));
+  // Dictionary aliases can refine the same border with slightly different
+  // subpixel fits. Require all corners to agree within 5% of the shorter edge.
+  const toleranceSquared = 0.0025 * shortestSideSquared;
+  return [0, 1, 2, 3].some(rotation => first.every((point, index) =>
+    squaredDistance(point, second[(index + rotation) % 4]) <= toleranceSquared,
+  ));
+}
+
+function removeDictionaryAliases(detections) {
+  const result = [];
+  for (const detection of detections) {
+    const dictionary = /^DICT_([4-7])X\1_(50|100|250|1000)$/.exec(detection.family);
+    if (!dictionary) {
+      result.push(detection);
+      continue;
+    }
+    const prefix = `DICT_${dictionary[1]}X${dictionary[1]}_`;
+    const aliasIndex = result.findIndex(other => other.id === detection.id &&
+      other.family.startsWith(prefix) && sameQuadrilateral(other.corners, detection.corners));
+    if (aliasIndex < 0) {
+      result.push(detection);
+    } else if (Number(dictionary[2]) < Number(result[aliasIndex].family.slice(prefix.length))) {
+      result[aliasIndex] = detection;
+    }
   }
+  return result;
+}
 
+async function detect(job) {
+  const response = {type: 'result', frame: job.frame, generation: job.generation};
   try {
-    const detector = await loadDetector();
-
-    if (!detector) {
-      self.postMessage({
-        type: 'result',
-        frame: event.data.frame,
-        detections: [],
-        backend: 'unavailable',
-      });
+    const selected = job.settings.families === 'all' ? FAMILIES : job.settings.families;
+    const mask = selected.reduce((result, family) => result | (FAMILY_MASKS[family] ?? 0), 0);
+    if (!mask) {
+      self.postMessage({...response, detections: [], backend: 'unavailable'});
       return;
     }
-
-    applyDetectorOptions(detector, event.data.settings);
-    applyFamilySelection(detector, event.data.settings);
-    const grayscale = new Uint8Array(event.data.grayscale);
-    const detections = parseDetections(
-      detector,
-      grayscale,
-      event.data.width,
-      event.data.height,
-    );
-
-    self.postMessage({
-      type: 'result',
-      frame: event.data.frame,
-      detections,
-      backend: 'wasm',
-    });
+    if (!Number.isInteger(job.width) || !Number.isInteger(job.height) ||
+        job.width < 1 || job.height < 1 || job.grayscale.byteLength !== job.width * job.height) {
+      throw new Error('Invalid grayscale frame dimensions');
+    }
+    const squareMask = mask & SQUARE_TAG_MASK;
+    const aprilMask = mask & ~SQUARE_TAG_MASK;
+    const [square, april] = await Promise.all([
+      squareMask ? loadSquareTag() : null,
+      aprilMask ? loadAprilTag() : null,
+    ]);
+    const detections = [];
+    if (square) {
+      configureFamilies(square, squareMask);
+      detections.push(...readDetections(square, job));
+    }
+    if (april) {
+      const profile = job.settings.performanceProfile;
+      if (april.profile !== profile) {
+        const decimate = profile === 'battery' ? 2.5 : profile === 'precision' ? 1 : 2;
+        april.setOptions(decimate, 0, 1, 1, 0, 0, 0);
+        april.profile = profile;
+      }
+      configureFamilies(april, aprilMask);
+      detections.push(...readDetections(april, job));
+    }
+    self.postMessage({...response, detections: removeDictionaryAliases(detections), backend: 'wasm'});
   } catch (error) {
-    console.error('AprilTag detection failed.', error);
-    self.postMessage({
-      type: 'result',
-      frame: event.data.frame,
-      detections: [],
-      backend: 'unavailable',
-    });
+    console.error('Tag detection failed.', error);
+    self.postMessage({...response, detections: [], backend: 'unavailable',
+      error: error instanceof Error ? error.message : String(error)});
+  }
+}
+
+// Runtime loading is asynchronous. Serialize jobs so two frames cannot mutate
+// the same native input buffer or video history while initialization completes.
+let pending = Promise.resolve();
+self.onmessage = event => {
+  const job = event.data;
+  if (job.type === 'reset') {
+    pending = pending.then(async () => {
+      if (squareTagPromise) {
+        const square = await squareTagPromise;
+        square.reset();
+      }
+    }).catch(error => console.error('Detector reset failed.', error));
+  } else if (job.type === 'detect') {
+    pending = pending.then(() => detect(job));
   }
 };

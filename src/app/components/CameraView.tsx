@@ -34,6 +34,7 @@ export function CameraView({
   const animationFrameRef = useRef<number | null>(null);
   const workerRef = useRef<Worker | null>(null);
   const workerBusyRef = useRef(false);
+  const generationRef = useRef(0);
   const frameRef = useRef(0);
   const isDetectingRef = useRef(isDetecting);
   const settingsRef = useRef(settings);
@@ -42,7 +43,7 @@ export function CameraView({
   const lastBackendRef = useRef<DetectorBackend>('unavailable');
   const [cameraStatus, setCameraStatus] = useState<CameraStatus>('requesting');
   const [error, setError] = useState<string | null>(null);
-  const [pipelineLabel, setPipelineLabel] = useState('AprilTag detector standby');
+  const [pipelineLabel, setPipelineLabel] = useState('Tag detector standby');
 
   useEffect(() => {
     isDetectingRef.current = isDetecting;
@@ -145,12 +146,15 @@ export function CameraView({
       const worker = new Worker(new URL('../workers/detectorWorker.js', import.meta.url));
 
       worker.onmessage = (event: MessageEvent<DetectionWorkerResponse>) => {
+        if (event.data.generation !== generationRef.current) {
+          return;
+        }
         workerBusyRef.current = false;
         lastBackendRef.current = event.data.backend;
         setPipelineLabel(
           event.data.backend === 'wasm'
             ? `${getRealtimeDetectorLabel(settingsRef.current)} active`
-            : 'Detector unavailable',
+            : event.data.error ?? 'Detector unavailable',
         );
 
         if (!isDetectingRef.current) {
@@ -173,7 +177,7 @@ export function CameraView({
       };
 
       workerRef.current = worker;
-      setPipelineLabel('AprilTag detector loading');
+      setPipelineLabel('Tag detector loading');
     } catch (workerError) {
       console.warn('Detector worker could not be initialized.', workerError);
       lastBackendRef.current = 'unavailable';
@@ -332,6 +336,7 @@ export function CameraView({
             width: video.videoWidth || performanceConfig.width,
             height: video.videoHeight || performanceConfig.height,
             frame: frameRef.current,
+            generation: generationRef.current,
             settings,
             grayscale: grayscale.buffer,
           };
@@ -356,6 +361,8 @@ export function CameraView({
   };
 
   const stopDetection = () => {
+    generationRef.current += 1;
+    workerRef.current?.postMessage({ type: 'reset' });
     if (animationFrameRef.current !== null) {
       cancelAnimationFrame(animationFrameRef.current);
       animationFrameRef.current = null;

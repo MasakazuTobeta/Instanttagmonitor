@@ -1,42 +1,45 @@
 # タグ検出アプリ
 
-Figmaの初期デザインをベースにした、スマホ向けのリアルタイムタグ検出デモアプリです。
-現状は Web Worker 上で AprilTag の実 WASM 検出器を動かし、カメラ映像から複数の AprilTag family を実際に検出できる構成です。UI、オーバーレイ、設定まわりはその検出器に接続済みで、ArUco は次段階の対応対象です。
-設定メニューからアプリ追加導線も利用でき、対応ブラウザではインストールプロンプト、iPhone / iPad では「ホーム画面に追加」の手順案内を出せます。
+スマートフォンのカメラ映像からAprilTagとArUcoを検出するReactアプリです。Web Worker内のWASMで検出し、IDと四隅を映像に重ねます。
 
-元のデザイン素材:
-https://www.figma.com/design/xSEUrrSIayay4fRUtMSkyg/%E3%82%BF%E3%82%B0%E6%A4%9C%E5%87%BA%E3%82%A2%E3%83%97%E3%83%AA
+tag36h11には[ArUco3-CUDA](https://github.com/MasakazuTobeta/ArUco3-CUDA)のCPU動画検出器、ArUcoには同リポジトリのCPU検出器を使用します。組み込み版は `901fca55090feaea5378b10c67c3a008863258fc` に固定しています。
 
-## ローカル起動
+対応するfamilyは次のとおりです。
 
-```bash
-npm install
+- AprilTagの `tag36h11`、`tag25h9`、`tag16h5`、`tagCircle21h7`、`tagCircle49h12`、`tagStandard41h12`、`tagStandard52h13`
+- ArUcoの `DICT_4X4_*`、`DICT_5X5_*`、`DICT_6X6_*`、`DICT_7X7_*`。辞書サイズは50、100、250、1000
+
+tag36h11以外のAprilTag familyにはAprilRoboticsのWASMを使用します。設定画面でfamilyを複数選択でき、ALLは全対応familyを検出します。同じ模様が複数のArUco辞書に含まれる場合は、選択中の最小辞書名で一度だけ表示します。選択する辞書が多いほど処理量が増えます。
+
+## 起動と確認
+
+Node.js 20以降を使用します。ビルド済みの検出器を同梱しています。ブラウザにはWebAssembly SIMD対応が必要です。
+
+```sh
+npm ci
 npm run dev
-npm run build:apriltag # official AprilTag C source から runtime を再生成する場合
-```
-
-ブラウザで表示後、カメラ権限を許可して動作確認できます。
-AprilTag runtime を更新した場合は `npm run build:apriltag`、AssemblyScript プロトタイプを更新した場合は `npm run build:wasm` を先に実行すると反映できます。
-
-## ビルド
-
-```bash
 npm run build
 npm run preview
+npm test
 npm run verify:detector
+npm run verify:squaretag
 ```
 
-`npm run verify:detector` は公式の `tag36h11 / tag25h9 / tag16h5 / tagCircle21h7 / tagCircle49h12 / tagStandard41h12 / tagStandard52h13` サンプル画像を使って、ローカルの WASM 検出器が各 family を返すことを確認します。
+カメラにはHTTPSまたはlocalhostと、ブラウザのカメラ権限が必要です。パフォーマンス設定で解像度と検出間隔を変更できます。モバイル端末での速度は端末と選択したfamilyに依存します。
 
-## GitHub Pages 自動デプロイ
+## 検出器の再ビルド
 
-- `.github/workflows/deploy-pages.yml` により、`main` ブランチへ `push` されたタイミングで自動デプロイされます。
-- `actions/configure-pages` の `base_path` を使って `VITE_BASE_PATH` を注入するため、プロジェクト Pages でもアセットパスがずれません。
-- `workflow_dispatch` にも対応しているため、Actions 画面から手動実行も可能です。
+Emscripten、CMake、Ninjaを用意して実行します。ソースの取得先とコミットはビルドスクリプトに固定しています。取得ソースとビルド中間物は `.cache/` に保存します。
 
-## 注意点
+```sh
+npm run build:squaretag
+npm run build:apriltag
+```
 
-- カメラAPI（`getUserMedia`）は `https` もしくは `localhost` でのみ利用できます。
-- 現在の実検出は AprilTag の複数 family に対応しています。
-- ArUco は UI 上で選べますが、まだ実検出には未対応です。
-- Android / Chromium 系ではアプリ内ボタンからインストールできますが、iOS / iPadOS はブラウザ共有メニューからの追加です。
+ランタイムとライセンスは `public/vendor/` に出力されます。依存元とライセンスは[ATTRIBUTIONS.md](ATTRIBUTIONS.md)に記載しています。
+
+## 公開とアプリ追加
+
+mainへのpushでGitHub Pagesへ自動デプロイします。プロジェクトURLのパスはActionsが設定します。設定メニューからアプリを追加でき、iPhone / iPadでは「ホーム画面に追加」の手順を案内します。
+
+初期デザインは[Figma](https://www.figma.com/design/xSEUrrSIayay4fRUtMSkyg/%E3%82%BF%E3%82%B0%E6%A4%9C%E5%87%BA%E3%82%A2%E3%83%97%E3%83%AA)をベースにしています。

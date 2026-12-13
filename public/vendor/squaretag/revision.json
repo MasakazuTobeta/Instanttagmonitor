@@ -1,0 +1,12 @@
+{
+  "source": "901fca55090feaea5378b10c67c3a008863258fc",
+  "opencv": "0654a42e19215ef25b1d367d822f3c630447e7c7",
+  "emscripten": "emcc (Emscripten gcc/clang-like replacement + linker emulating GNU ld) 3.1.6 ()",
+  "flags": [
+    "-O3",
+    "-msimd128",
+    "-fexceptions",
+    "-sDISABLE_EXCEPTION_CATCHING=0"
+  ],
+  "threads": 1
+}

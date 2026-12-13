@@ -1,0 +1,169 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import { runInNewContext } from 'node:vm';
+
+const workerSource = readFileSync(new URL('../src/app/workers/detectorWorker.js', import.meta.url), 'utf8');
+
+function mockRuntime(prefix, log, detections) {
+  const module = { HEAPU8: new Uint8Array(2048) };
+  const resultPointer = 4;
+  const resultOffset = 64;
+  const inputPointer = 16;
+  const results = new TextEncoder().encode(JSON.stringify(detections));
+
+  module.getValue = pointer => {
+    if (pointer === resultPointer) return results.length;
+    assert.equal(pointer, resultPointer + 4);
+    return resultOffset;
+  };
+  module.cwrap = name => {
+    const functions = {
+      [`${prefix}_init`]: () => 1,
+      [`${prefix}_set_detector_options`]: decimation => log.push([prefix, 'decimation', decimation]),
+      [`${prefix}_set_detector_families`]: mask => log.push([prefix, 'families', mask]),
+      [`${prefix}_set_families`]: mask => {
+        log.push([prefix, 'families', mask]);
+        return 1;
+      },
+      [`${prefix}_set_img_buffer`]: () => inputPointer,
+      [`${prefix}_detect`]: () => {
+        log.push([prefix, 'detect', module.HEAPU8[inputPointer]]);
+        module.HEAPU8.set(results, resultOffset);
+        return resultPointer;
+      },
+      [`${prefix}_reset`]: () => log.push([prefix, 'reset']),
+    };
+    assert.ok(functions[name], `unexpected ABI symbol ${name}`);
+    return functions[name];
+  };
+  return module;
+}
+
+function detection(family, x = 1, id = 42) {
+  return {
+    id,
+    family,
+    corners: [{ x, y: 2 }, { x: x + 2, y: 2 }, { x: x + 2, y: 4 }, { x, y: 4 }],
+  };
+}
+
+function createWorker({
+  delaySquareTag = Promise.resolve(),
+  squareDetections = [detection('DICT_4X4_1000')],
+} = {}) {
+  const log = [];
+  const scriptLoads = [];
+  const errors = [];
+  const replies = new Map();
+  const agent = {
+    location: { href: 'https://example.test/Instanttagmonitor/assets/worker.js' },
+    postMessage(message) {
+      replies.get(message.frame)(JSON.parse(JSON.stringify(message)));
+      replies.delete(message.frame);
+    },
+  };
+  function importScripts(url) {
+    scriptLoads.push(new URL(url).pathname);
+    if (url.endsWith('/square_tag_wasm.js')) {
+      agent.SquareTagWasm = async () => {
+        await delaySquareTag;
+        return mockRuntime('st', log, squareDetections);
+      };
+    } else {
+      assert.ok(url.endsWith('/apriltag_wasm.js'));
+      agent.AprilTagWasm = async () => mockRuntime('atagjs', log, [detection('tag25h9')]);
+    }
+  }
+  runInNewContext(workerSource, {
+    self: agent,
+    importScripts,
+    URL,
+    TextDecoder,
+    console: { error: (...args) => errors.push(args) },
+  }, { filename: 'detectorWorker.js' });
+  function detect(frame, families, overrides = {}) {
+    const response = new Promise(resolve => replies.set(frame, resolve));
+    agent.onmessage({ data: {
+      type: 'detect', width: 1, height: 1, frame, generation: 3,
+      grayscale: new Uint8Array([frame]).buffer,
+      settings: { families, performanceProfile: 'balanced' },
+      ...overrides,
+    } });
+    return response;
+  }
+  function reset() {
+    agent.onmessage({ data: { type: 'reset' } });
+  }
+  return { detect, reset, log, scriptLoads, errors };
+}
+
+test('worker preserves order when reset arrives during WASM loading', { timeout: 1000 }, async () => {
+  let finishLoading;
+  const delaySquareTag = new Promise(resolve => { finishLoading = resolve; });
+  const worker = createWorker({ delaySquareTag });
+  const first = worker.detect(1, ['DICT_4X4_1000', 'tag25h9']);
+  worker.reset();
+  const second = worker.detect(2, ['DICT_4X4_1000'], { generation: 4 });
+  finishLoading();
+
+  const [mixed, square] = await Promise.all([first, second]);
+  assert.deepEqual(worker.scriptLoads, [
+    '/Instanttagmonitor/vendor/squaretag/square_tag_wasm.js',
+    '/Instanttagmonitor/vendor/apriltag/apriltag_wasm.js',
+  ]);
+  assert.deepEqual(worker.log, [
+    ['st', 'families', 1 << 10],
+    ['st', 'detect', 1],
+    ['atagjs', 'decimation', 2],
+    ['atagjs', 'families', 1 << 1],
+    ['atagjs', 'detect', 1],
+    ['st', 'reset'],
+    ['st', 'detect', 2],
+  ]);
+  assert.equal(mixed.backend, 'wasm');
+  assert.deepEqual(mixed.detections.map(({ tagType, family }) => [tagType, family]), [
+    ['ArUco', 'DICT_4X4_1000'],
+    ['AprilTag', 'tag25h9'],
+  ]);
+  assert.equal(square.generation, 4);
+  assert.deepEqual(square.detections[0].corners, [[1, 2], [3, 2], [3, 4], [1, 4]]);
+  assert.equal(worker.errors.length, 0);
+});
+
+test('worker rejects mismatched Gray8 buffers before loading any runtime', { timeout: 1000 }, async () => {
+  const worker = createWorker();
+  const response = await worker.detect(1, ['tag36h11'], { width: 2 });
+  assert.equal(response.backend, 'unavailable');
+  assert.deepEqual(response.detections, []);
+  assert.match(response.error, /Invalid grayscale frame/);
+  assert.deepEqual(worker.scriptLoads, []);
+  assert.equal(worker.errors.length, 1);
+  const next = await worker.detect(2, ['tag36h11']);
+  assert.equal(next.backend, 'wasm');
+  assert.deepEqual(worker.log, [['st', 'families', 1], ['st', 'detect', 2]]);
+});
+
+test('all mode chooses the smallest matching ArUco capacity at each position', { timeout: 1000 }, async () => {
+  const rotatedAlias = detection('DICT_4X4_1000', 1.05);
+  rotatedAlias.corners.push(rotatedAlias.corners.shift());
+  const worker = createWorker({
+    squareDetections: [
+      rotatedAlias,
+      detection('DICT_4X4_50', 22),
+      detection('DICT_4X4_1000', 42, 999),
+      detection('DICT_4X4_50', 1),
+      detection('DICT_4X4_1000', 22),
+    ],
+  });
+  const reply = await worker.detect(1, 'all');
+  const aruco = reply.detections
+    .filter(marker => marker.tagType === 'ArUco')
+    .sort((a, b) => a.corners[0][0] - b.corners[0][0]);
+  assert.deepEqual(aruco.map(({ family, id, corners }) => [family, id, corners[0][0]]), [
+    ['DICT_4X4_50', 42, 1],
+    ['DICT_4X4_50', 42, 22],
+    ['DICT_4X4_1000', 999, 42],
+  ]);
+  assert.ok(reply.detections.some(marker => marker.family === 'tag25h9'));
+});

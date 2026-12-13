@@ -1,0 +1,242 @@
+ArUco3-CUDA
+Copyright 2026 TriOrb Inc.
+
+This product includes software developed as part of the OpenCV project
+(https://opencv.org/).
+
+--------------------------------------------------------------------------------
+OpenCV, version 4.14.0, commit 0654a42e19215ef25b1d367d822f3c630447e7c7
+--------------------------------------------------------------------------------
+
+This repository includes independent reimplementations of OpenCV behavior and
+adapted portions of permissively licensed OpenCV source. The monitored CPU
+refinement arithmetic in cpu/cpu_sparse_pyramid.cpp is adapted from the BSD
+cornersubpix.cpp implementation. The CPU contour scanner is adapted from the
+Apache-2.0 contours_truco.cpp implementation. The bounded AprilTag CPU quad
+approximation adapts the BSD approx.cpp implementation and retains its
+source notice in apriltag/small_cpu/LICENSE.opencv-approx. Other reproduced
+arithmetic, evaluation order and rounding support compatibility checks
+against the CPU baseline. The files and nature of each reuse are recorded in module sidecars
+and docs/code-provenance.md.
+
+OpenCV 4.x is distributed under the Apache License 2.0, but a number of its
+files retain their original 3-clause BSD headers. The files this project
+reproduced behaviour from fall into both groups.
+
+Files carrying a 3-clause BSD header, with the copyright holders they name:
+
+  modules/imgproc/src/cornersubpix.cpp
+      Copyright (C) 2000, Intel Corporation, all rights reserved.
+      Copyright (C) 2013, OpenCV Foundation, all rights reserved.
+
+  modules/imgproc/src/samplers.cpp
+      Copyright (C) 2000, Intel Corporation, all rights reserved.
+      Copyright (C) 2013, OpenCV Foundation, all rights reserved.
+
+  modules/imgproc/src/thresh.cpp
+      Copyright (C) 2000-2008, Intel Corporation, all rights reserved.
+      Copyright (C) 2009, Willow Garage Inc., all rights reserved.
+
+  modules/imgproc/src/imgwarp.cpp
+      Copyright (C) 2000-2008, Intel Corporation, all rights reserved.
+      Copyright (C) 2009, Willow Garage Inc., all rights reserved.
+      Copyright (C) 2014-2015, Itseez Inc., all rights reserved.
+      Copyright (C) 2026, Advanced Micro Devices, all rights reserved.
+
+  modules/imgproc/src/resize.cpp
+      Copyright (C) 2000-2008, 2017, Intel Corporation, all rights reserved.
+      Copyright (C) 2009, Willow Garage Inc., all rights reserved.
+      Copyright (C) 2014-2015, Itseez Inc., all rights reserved.
+
+  modules/imgproc/src/geometry.cpp
+      Copyright (C) 2000, Intel Corporation, all rights reserved.
+
+  modules/imgproc/src/approx.cpp
+      Copyright (C) 2000, Intel Corporation, all rights reserved.
+
+  Third party copyrights are property of their respective owners.
+
+The 3-clause BSD license text carried by those files is reproduced below.
+
+    IMPORTANT: READ BEFORE DOWNLOADING, COPYING, INSTALLING OR USING.
+
+    By downloading, copying, installing or using the software you agree to this
+    license. If you do not agree to this license, do not download, install,
+    copy or use the software.
+
+                              License Agreement
+                   For Open Source Computer Vision Library
+
+    Redistribution and use in source and binary forms, with or without
+    modification, are permitted provided that the following conditions are met:
+
+      * Redistribution's of source code must retain the above copyright notice,
+        this list of conditions and the following disclaimer.
+
+      * Redistribution's in binary form must reproduce the above copyright
+        notice, this list of conditions and the following disclaimer in the
+        documentation and/or other materials provided with the distribution.
+
+      * The name of the copyright holders may not be used to endorse or promote
+        products derived from this software without specific prior written
+        permission.
+
+    This software is provided by the copyright holders and contributors "as is"
+    and any express or implied warranties, including, but not limited to, the
+    implied warranties of merchantability and fitness for a particular purpose
+    are disclaimed. In no event shall the Intel Corporation or contributors be
+    liable for any direct, indirect, incidental, special, exemplary, or
+    consequential damages (including, but not limited to, procurement of
+    substitute goods or services; loss of use, data, or profits; or business
+    interruption) however caused and on any theory of liability, whether in
+    contract, strict liability, or tort (including negligence or otherwise)
+    arising in any way out of the use of this software, even if advised of the
+    possibility of such damage.
+
+Files carrying only a pointer to the OpenCV top-level LICENSE, which is the
+Apache License 2.0 for the 4.x branch:
+
+  modules/imgproc/src/contours_truco.cpp
+  modules/objdetect/src/aruco/aruco_detector.cpp
+  modules/objdetect/src/aruco/apriltag/predefined_dictionaries_apriltag.hpp
+  modules/objdetect/src/aruco/aruco_dictionary.cpp
+  modules/objdetect/include/opencv2/objdetect/aruco_detector.hpp
+  modules/objdetect/include/opencv2/objdetect/aruco_dictionary.hpp
+  modules/core/src/matrix_decomp.cpp
+  modules/core/src/mean.dispatch.cpp
+
+The predefined dictionary data in src/dictionary/generated/ was converted from
+OpenCV's getPredefinedDictionary() output. It was not extracted from any GPLv3
+distribution of ArUco.
+
+--------------------------------------------------------------------------------
+AprilTag 3 (optional CPU detector)
+--------------------------------------------------------------------------------
+
+AprilRobotics/apriltag, commit efa633d9dc6f4ee33bb79b0592250f4aa71e90a8.
+The parallel image code is copyright 2025 MqCreaple.
+
+BSD 2-Clause License
+
+Copyright (C) 2013-2016, The Regents of The University of Michigan.
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this
+   list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+The views and conclusions contained in the software and documentation are those
+of the authors and should not be interpreted as representing official policies,
+either expressed or implied, of the Regents of The University of Michigan.
+
+Thread compatibility code (common/pthreads_cross.c and .h):
+
+Copyright John Schember <john@nachtimwald.com>
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies
+of the Software, and to permit persons to whom the Software is furnished to do
+so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+--------------------------------------------------------------------------------
+ARM resize compatibility arithmetic
+--------------------------------------------------------------------------------
+
+src/core/preprocess.cu derives scalar coordinate and interpolation arithmetic
+from OpenCV hal/carotene/src/resize.cpp at the commit above and KleidiCV 26.03.
+The Carotene file carries the following notice:
+
+
+By downloading, copying, installing or using the software you agree to this license.
+If you do not agree to this license, do not download, install,
+copy or use the software.
+
+
+                          License Agreement
+               For Open Source Computer Vision Library
+                       (3-clause BSD License)
+
+Copyright (C) 2015, NVIDIA Corporation, all rights reserved.
+Third party copyrights are property of their respective owners.
+
+Redistribution and use in source and binary forms, with or without modification,
+are permitted provided that the following conditions are met:
+
+  * Redistributions of source code must retain the above copyright notice,
+    this list of conditions and the following disclaimer.
+
+  * Redistributions in binary form must reproduce the above copyright notice,
+    this list of conditions and the following disclaimer in the documentation
+    and/or other materials provided with the distribution.
+
+  * Neither the names of the copyright holders nor the names of the contributors
+    may be used to endorse or promote products derived from this software
+    without specific prior written permission.
+
+This software is provided by the copyright holders and contributors "as is" and
+any express or implied warranties, including, but not limited to, the implied
+warranties of merchantability and fitness for a particular purpose are disclaimed.
+In no event shall copyright holders or contributors be liable for any direct,
+indirect, incidental, special, exemplary, or consequential damages
+(including, but not limited to, procurement of substitute goods or services;
+loss of use, data, or profits; or business interruption) however caused
+and on any theory of liability, whether in contract, strict liability,
+or tort (including negligence or otherwise) arising in any way out of
+the use of this software, even if advised of the possibility of such damage.
+
+
+KleidiCV 26.03 resize_linear_generic_u8_neon.h, resize_linear_generic_sc.h,
+resize_linear_api.cpp, and adapters/opencv/kleidicv_hal.cpp:
+
+Copyright 2023-2026 Arm Limited and/or its affiliates.
+SPDX-License-Identifier: Apache-2.0
+
+The Apache License 2.0 is reproduced in this repository's LICENSE file.
+The scalar CUDA implementation preserves the documented rounding and coordinate
+schedule; it does not copy the SIMD implementation.
+
+--------------------------------------------------------------------------------
+Trademarks
+--------------------------------------------------------------------------------
+
+ArUco is the name of a marker system published by a research group at the
+Universidad de Cordoba. This project uses the name only to identify the
+compatibility target and the technical approach. It is not affiliated with,
+endorsed by, or sponsored by the Universidad de Cordoba, the official ArUco
+library, or OpenCV.
+
+The name OpenCV, and the names of the copyright holders above, are used here
+only to identify the compatibility target and the origin of the reproduced
+behaviour. Their use does not indicate endorsement of this project.
+
+All other trademarks are the property of their respective owners.

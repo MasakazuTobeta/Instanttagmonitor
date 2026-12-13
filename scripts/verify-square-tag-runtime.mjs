@@ -1,0 +1,172 @@
+import assert from 'node:assert/strict';
+import { copyFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const { samples } = JSON.parse(readFileSync(new URL('../test/square-tag-samples.json', import.meta.url)));
+const arucoFamilies = Object.keys(samples).filter(family => family.startsWith('DICT_'));
+const masks = Object.fromEntries(arucoFamilies.map((family, index) => [family, 1 << (7 + index)]));
+masks.tag36h11 = 1;
+
+const width = 640;
+const height = 480;
+const stride = width + 8;
+const cellPixels = 16;
+
+function makeFrame(...markers) {
+  const frame = new Uint8Array(stride * height);
+  for (let y = 0; y < height; y++) {
+    frame.fill(255, y * stride, y * stride + width);
+  }
+
+  for (const { family, left, top, rotate = false } of markers) {
+    const [, side, hex] = samples[family];
+    const gridSide = side + 2;
+    const pattern = BigInt(`0x${hex}`);
+    for (let y = 0; y < gridSide; y++) {
+      for (let x = 0; x < gridSide; x++) {
+        const border = x === 0 || x === gridSide - 1 || y === 0 || y === gridSide - 1;
+        const cell = (y - 1) * side + x - 1;
+        if (!border && ((pattern >> BigInt(side * side - 1 - cell)) & 1n) !== 0n) {
+          continue;
+        }
+
+        const col = rotate ? gridSide - 1 - y : x;
+        const row = rotate ? x : y;
+        for (let dy = 0; dy < cellPixels; dy++) {
+          const offset = (top + row * cellPixels + dy) * stride + left + col * cellPixels;
+          frame.fill(0, offset, offset + cellPixels);
+        }
+      }
+    }
+  }
+  return frame;
+}
+
+function verifyMarker(detection, marker) {
+  const [id, side] = samples[marker.family];
+  assert.equal(detection.family, marker.family);
+  assert.equal(detection.id, id);
+  assert.equal(detection.corners.length, 4);
+  const { left, top, rotate } = marker;
+  const right = left + (side + 2) * cellPixels;
+  const bottom = top + (side + 2) * cellPixels;
+  const corners = [[left, top], [right, top], [right, bottom], [left, bottom]];
+  detection.corners.forEach(({ x, y }, index) => {
+    const [expectedX, expectedY] = corners[(index + Number(rotate ?? false)) % 4];
+    assert.ok(
+      Math.hypot(x - expectedX, y - expectedY) < 3,
+      `${marker.family} corner ${index} was (${x}, ${y}), expected (${expectedX}, ${expectedY})`,
+    );
+  });
+}
+
+async function verify(module) {
+  const init = module.cwrap('st_init', 'number', []);
+  const setFamilies = module.cwrap('st_set_families', 'number', ['number']);
+  const setImage = module.cwrap('st_set_img_buffer', 'number', ['number', 'number', 'number']);
+  const detect = module.cwrap('st_detect', 'number', []);
+  const reset = module.cwrap('st_reset', null, []);
+  assert.equal(init(), 1, 'initialize square-tag runtime');
+
+  const decoder = new TextDecoder();
+  function readDetections() {
+    const header = detect();
+    assert.ok(header > 0, 'detections must return a result header');
+    const length = module.getValue(header, 'i32');
+    const start = module.getValue(header + 4, 'i32');
+    assert.ok(length > 0 && start > 0 && start + length <= module.HEAPU8.length, 'expected serialized detections');
+    const results = JSON.parse(decoder.decode(module.HEAPU8.subarray(start, start + length)));
+    assert.ok(Array.isArray(results));
+    return results;
+  }
+
+  function detectFrame(markers) {
+    const pointer = setImage(width, height, stride);
+    assert.ok(pointer > 0, 'a valid pitched Gray8 frame must provide a buffer');
+    module.HEAPU8.set(makeFrame(...markers), pointer);
+    return readDetections();
+  }
+
+  function verifyFrame(...markers) {
+    const detections = detectFrame(markers);
+    assert.equal(detections.length, markers.length, `unexpected detections for ${markers.map(marker => marker.family)}`);
+    for (const marker of markers) {
+      const match = detections.find(detection => detection.family === marker.family);
+      assert.ok(match, `expected ${marker.family}, received ${JSON.stringify(detections)}`);
+      verifyMarker(match, marker);
+    }
+  }
+
+  for (const family of Object.keys(samples)) {
+    assert.equal(setFamilies(masks[family]), 1, `select ${family}`);
+    verifyFrame({ family, left: 104, top: 126 });
+    verifyFrame({ family, left: 128, top: 138, rotate: true });
+    verifyFrame();
+  }
+
+  const aprilTag = { family: 'tag36h11', left: 96, top: 150 };
+  const aruco = { family: 'DICT_4X4_1000', left: 320, top: 160 };
+  assert.equal(setFamilies(masks[aprilTag.family] | masks[aruco.family]), 1);
+  verifyFrame(aprilTag, aruco);
+  reset();
+  const resetHeader = detect();
+  assert.ok(resetHeader > 0);
+  assert.equal(module.getValue(resetHeader, 'i32'), 0, 'reset clears the submitted frame');
+  verifyFrame(aprilTag, aruco);
+  verifyFrame(aprilTag);
+  verifyFrame();
+
+  assert.equal(setFamilies(masks[aruco.family]), 1);
+  const arucoOnly = detectFrame([aprilTag, aruco]);
+  assert.equal(arucoOnly.length, 1);
+  verifyMarker(arucoOnly[0], aruco);
+  assert.equal(setFamilies(masks[aprilTag.family] | masks[aruco.family]), 1);
+
+  for (const [invalidWidth, invalidHeight, invalidStride] of [
+    [0, height, stride],
+    [width, 0, stride],
+    [width, height, width - 1],
+    [2 ** 30, height, 2 ** 30],
+  ]) {
+    verifyFrame(aprilTag, aruco);
+    assert.equal(setImage(invalidWidth, invalidHeight, invalidStride), 0);
+    const header = detect();
+    assert.ok(header > 0, 'invalid input must still return a result header');
+    assert.equal(module.getValue(header, 'i32'), 0, 'discard stale results after invalid input');
+    assert.equal(module.getValue(header + 4, 'i32'), 0);
+  }
+
+  const fullMask = Object.values(masks).reduce((result, mask) => result | mask, 0);
+  assert.equal(setFamilies(fullMask), 1, 'select all square-tag families');
+  const sharedMarker = { family: 'DICT_4X4_50', left: 96, top: 120 };
+  const repeatedMarker = { ...sharedMarker, left: 240 };
+  const exclusiveMarker = { ...aruco, left: 400 };
+  const allDetections = detectFrame([sharedMarker, repeatedMarker, exclusiveMarker]);
+  for (const family of arucoFamilies.filter(name => name.startsWith('DICT_4X4_'))) {
+    const copies = allDetections.filter(detection => detection.family === family && detection.id === 49);
+    assert.equal(copies.length, 2, `${family} keeps both instances of the shared marker`);
+  }
+  const exclusive = allDetections.find(detection => detection.family === exclusiveMarker.family && detection.id === 999);
+  assert.ok(exclusive, 'the largest dictionary must still detect its exclusive ID in all mode');
+  verifyMarker(exclusive, exclusiveMarker);
+  verifyFrame();
+
+  assert.equal(setFamilies(1 << 30), 0, 'reject unknown family mask');
+
+  console.log(`Verified ${Object.keys(samples).length} square tag families, rotation, removal, reset, and invalid Gray8 inputs.`);
+}
+
+const assetDir = fileURLToPath(new URL('../public/vendor/squaretag/', import.meta.url));
+const temporaryDir = mkdtempSync(path.join(tmpdir(), 'square-tag-verification-'));
+try {
+  const modulePath = path.join(temporaryDir, 'square_tag_wasm.cjs');
+  copyFileSync(path.join(assetDir, 'square_tag_wasm.js'), modulePath);
+  const factory = createRequire(import.meta.url)(modulePath);
+  const wasmBinary = readFileSync(path.join(assetDir, 'square_tag_wasm.wasm'));
+  await verify(await factory({ wasmBinary }));
+} finally {
+  rmSync(temporaryDir, { recursive: true, force: true });
+}

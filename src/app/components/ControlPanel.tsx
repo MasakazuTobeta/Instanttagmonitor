@@ -138,7 +138,7 @@ export function ControlPanel({
                   </div>
                   <div className="rounded-2xl bg-white/[0.06] p-3">
                     <p className="text-[10px] uppercase tracking-[0.2em] text-white/[0.4]">Mode</p>
-                    <p className="mt-2 font-medium">AprilTag / {selectionLabel}</p>
+                    <p className="mt-2 font-medium">Tags / {selectionLabel}</p>
                   </div>
                   <div className="rounded-2xl bg-white/[0.06] p-3">
                     <p className="text-[10px] uppercase tracking-[0.2em] text-white/[0.4]">Perf</p>
@@ -190,7 +190,7 @@ export function ControlPanel({
                     <p className="mt-3 text-sm leading-6 text-white/[0.55]">
                       {realtimeFamilies.length === 1
                         ? <>いまは結果なしです。<span className="font-mono">{realtimeFamilies[0]}</span> を正面から映して、緑の枠が出るまで少し待ってください。</>
-                        : 'いまは結果なしです。選択中の AprilTag を正面から映して、緑の枠が出るまで少し待ってください。'}
+                        : 'いまは結果なしです。選択中のタグを正面から映して、緑の枠が出るまで少し待ってください。'}
                     </p>
                   )}
                 </div>
