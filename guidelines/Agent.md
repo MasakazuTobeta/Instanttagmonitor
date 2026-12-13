@@ -25,11 +25,11 @@
 
 ### 検出アーキテクチャ
 - **現状**: 実 WASM 検出器によるブラウザ検出
-  - Web Worker 上で AprilTag WASM 検出器を実行
+  - Web Worker 上で ArUco3-CUDA と AprilTag の WASM 検出器を実行
   - AprilTag の複数 family を実検出可能
   - パフォーマンスプロファイルに応じて解像度と検出間隔を切り替え可能
 - **次段階**:
-  - 検出コア: ArUco 対応と Worker 内前処理の強化
+  - Worker 内前処理の強化
   - UI/カメラ制御: JavaScript
   - 非同期処理: Web Worker + OffscreenCanvas
   - フレームレート最適化: 2-3フレームに1回検出
@@ -120,7 +120,7 @@
 ├── types/
 │   └── detection.ts          # 型定義
 ├── workers/
-│   └── detectorWorker.js     # Worker上の実 AprilTag WASM 検出
+│   └── detectorWorker.js     # Worker上の実 AprilTag / ArUco WASM 検出
 ├── wasm/
 │   └── contrastDetector.wasm # 旧AssemblyScriptプロトタイプ
 └── components/
@@ -172,7 +172,7 @@ interface DetectionSettings {
 ### WASM統合
 - OffscreenCanvas / Worker 内前処理への移行
 - パフォーマンス最適化
-- ArUco 対応
+- ArUco の実機検証
 
 ### 高度な機能
 - 姿勢推定（6DoF）の表示
@@ -197,7 +197,7 @@ interface DetectionSettings {
 - ✅ PWA manifest / Service Worker / ホーム画面追加導線を実装済み
 - ✅ GitHub Pages workflow / deploy 設定完了
 - ✅ パフォーマンスプロファイルによる基本最適化を実装済み
-- ⚠️ ArUco はまだ実検出未対応
+- ✅ ArUco 16辞書の実検出に対応
 
 ### ブラウザ要件
 - HTTPS必須（またはlocalhost）
@@ -208,7 +208,7 @@ interface DetectionSettings {
 - スマホ性能に依存
 - 基本的な解像度・検出間隔の切り替えは実装済み
 - フレームのグレースケール化はまだメインスレッド側で実施
-- AprilTag family 拡張は完了、ArUco と Worker 内前処理は未着手
+- AprilTag と ArUco に対応済み。Worker 内前処理は未着手
 - 実用化には実機ベースの追加チューニングが必要
 - Worker分離による最適化が推奨
 
@@ -258,7 +258,7 @@ interface DetectionSettings {
 - ✅ パフォーマンスプロファイルによる基本最適化
 
 ### 次のステップ
-- [ ] ArUco 対応
+- [x] ArUco 16辞書のWASM統合
 - [ ] Worker 内へ前処理を寄せてメインスレッド負荷を削減
 - [ ] 実機テスト・調整
 - [ ] 実機ベースの追加パフォーマンスチューニング

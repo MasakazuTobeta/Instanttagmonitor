@@ -41,7 +41,7 @@ export function DetectionInfo({
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <p className="text-[10px] uppercase tracking-[0.26em] text-white/[0.45]">Live Monitor</p>
-            <h2 className="mt-1 truncate text-lg font-semibold tracking-tight">AprilTag Monitor</h2>
+            <h2 className="mt-1 truncate text-lg font-semibold tracking-tight">Tag Monitor</h2>
           </div>
           <div
             className={`shrink-0 rounded-full px-3 py-1 text-[11px] font-semibold ${

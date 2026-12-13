@@ -2,7 +2,7 @@
   "id": "./",
   "name": "タグ検出アプリ",
   "short_name": "タグ検出",
-  "description": "スマートフォンのカメラから AprilTag を検出するブラウザアプリ",
+  "description": "スマートフォンのカメラから AprilTag と ArUco を検出するブラウザアプリ",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

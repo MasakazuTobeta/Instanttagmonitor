@@ -10,7 +10,10 @@
     "dev": "npm run build:wasm && vite",
     "generate:icons": "node scripts/generate-pwa-icons.mjs",
     "preview": "vite preview",
-    "verify:detector": "node scripts/verify-apriltag-runtime.mjs"
+    "verify:detector": "node scripts/verify-apriltag-runtime.mjs",
+    "build:squaretag": "node scripts/build-square-tag-runtime.mjs",
+    "verify:squaretag": "node scripts/verify-square-tag-runtime.mjs",
+    "test": "node --test test/*.test.mjs"
   },
   "dependencies": {
     "@emotion/react": "11.14.0",

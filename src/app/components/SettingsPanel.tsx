@@ -120,16 +120,11 @@ export function SettingsPanel({ settings, onSettingsChange, installState }: Sett
             <div className="max-h-[calc(80vh-80px)] space-y-6 overflow-y-auto p-4">
               <div className="rounded-lg border border-emerald-400/30 bg-emerald-500/10 p-3 text-sm text-emerald-100">
                 <p>
-                  現在の実検出は Worker 上の AprilTag WASM を使っています。family は複数選択でき、
+                  AprilTag と ArUco を Worker 上の WASM で検出します。family は複数選択でき、
                   {' '}
                   <span className="font-mono">ALL</span>
                   {' '}
                   でまとめて検出できます。
-                </p>
-                <p className="mt-2 text-xs leading-6 text-emerald-50/80">
-                  対応 family:
-                  {' '}
-                  <span className="font-mono">{REALTIME_DETECTOR_FAMILIES.join(', ')}</span>
                 </p>
               </div>
 

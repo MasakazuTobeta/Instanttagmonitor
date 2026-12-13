@@ -1,0 +1,24 @@
+{
+  "source": "OpenCV 4.14.0 cv::aruco::getPredefinedDictionary and Dictionary::generateImageMarker",
+  "opencvRevision": "0654a42e19215ef25b1d367d822f3c630447e7c7",
+  "layout": "[ID, payload side, hexadecimal payload in row-major order, most significant bit first]",
+  "samples": {
+    "DICT_4X4_50": [49, 4, "5013"],
+    "DICT_4X4_100": [99, 4, "70c7"],
+    "DICT_4X4_250": [249, 4, "6d31"],
+    "DICT_4X4_1000": [999, 4, "f7bf"],
+    "DICT_5X5_50": [49, 5, "f6b7d7"],
+    "DICT_5X5_100": [99, 5, "448efd"],
+    "DICT_5X5_250": [249, 5, "1535bb"],
+    "DICT_5X5_1000": [999, 5, "1f7921d"],
+    "DICT_6X6_50": [49, 6, "93eb78b14"],
+    "DICT_6X6_100": [99, 6, "5e6eef402"],
+    "DICT_6X6_250": [249, 6, "703d38a60"],
+    "DICT_6X6_1000": [999, 6, "fed63e1ff"],
+    "DICT_7X7_50": [49, 7, "e555f24151c7"],
+    "DICT_7X7_100": [99, 7, "173d438c9c4d6"],
+    "DICT_7X7_250": [249, 7, "1de993a32b9e4"],
+    "DICT_7X7_1000": [999, 7, "1cfcd2dc40d3f"],
+    "tag36h11": [0, 6, "21a146bab"]
+  }
+}

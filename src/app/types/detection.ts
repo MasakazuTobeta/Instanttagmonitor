@@ -4,31 +4,26 @@ export type DetectionCorner = [number, number];
 export type PerformanceProfile = 'battery' | 'balanced' | 'precision';
 export type DetectorBackend = 'wasm' | 'unavailable';
 
-export const REALTIME_DETECTOR_FAMILIES = [
-  'tag36h11',
-  'tag25h9',
-  'tag16h5',
-  'tagCircle21h7',
-  'tagCircle49h12',
-  'tagStandard41h12',
-  'tagStandard52h13',
+export const APRILTAG_FAMILIES = [
+  'tag36h11', 'tag25h9', 'tag16h5', 'tagCircle21h7', 'tagCircle49h12',
+  'tagStandard41h12', 'tagStandard52h13',
 ] as const;
 
-export type RealtimeDetectorFamily = (typeof REALTIME_DETECTOR_FAMILIES)[number];
+export const ARUCO_FAMILIES = [
+  'DICT_4X4_50', 'DICT_4X4_100', 'DICT_4X4_250', 'DICT_4X4_1000',
+  'DICT_5X5_50', 'DICT_5X5_100', 'DICT_5X5_250', 'DICT_5X5_1000',
+  'DICT_6X6_50', 'DICT_6X6_100', 'DICT_6X6_250', 'DICT_6X6_1000',
+  'DICT_7X7_50', 'DICT_7X7_100', 'DICT_7X7_250', 'DICT_7X7_1000',
+] as const;
 
-export const REALTIME_DETECTOR_FAMILY_MASKS: Record<RealtimeDetectorFamily, number> = {
-  tag36h11: 1 << 0,
-  tag25h9: 1 << 1,
-  tag16h5: 1 << 2,
-  tagCircle21h7: 1 << 3,
-  tagCircle49h12: 1 << 4,
-  tagStandard41h12: 1 << 5,
-  tagStandard52h13: 1 << 6,
-};
+export const REALTIME_DETECTOR_FAMILIES = [...APRILTAG_FAMILIES, ...ARUCO_FAMILIES] as const;
+export type RealtimeDetectorFamily = (typeof REALTIME_DETECTOR_FAMILIES)[number];
+export const REALTIME_DETECTOR_FAMILY_MASKS = Object.fromEntries(
+  REALTIME_DETECTOR_FAMILIES.map((family, index) => [family, 1 << index]),
+) as Record<RealtimeDetectorFamily, number>;
 
 export const REALTIME_DETECTOR_ALL_FAMILY_MASK = REALTIME_DETECTOR_FAMILIES.reduce(
-  (mask, family) => mask | REALTIME_DETECTOR_FAMILY_MASKS[family],
-  0,
+  (mask, family) => mask | REALTIME_DETECTOR_FAMILY_MASKS[family], 0,
 );
 
 export interface DetectionResult {
@@ -155,13 +150,14 @@ export function getRealtimeDetectorSelectionLabel(settings: DetectionSettings) {
 }
 
 export function getRealtimeDetectorLabel(settings: DetectionSettings) {
-  return `AprilTag ${getRealtimeDetectorSelectionLabel(settings)}`;
+  return `Tags ${getRealtimeDetectorSelectionLabel(settings)}`;
 }
 
 export interface DetectionJob {
   width: number;
   height: number;
   frame: number;
+  generation: number;
   settings: DetectionSettings;
 }
 
@@ -173,6 +169,8 @@ export interface DetectionWorkerRequest extends DetectionJob {
 export interface DetectionWorkerResponse {
   type: 'result';
   frame: number;
+  generation: number;
+  error?: string;
   detections: DetectionResult[];
   backend: DetectorBackend;
 }
