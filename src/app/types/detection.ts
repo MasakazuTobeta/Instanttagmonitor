@@ -1,7 +1,7 @@
 export type TagType = 'AprilTag' | 'AprilTag2' | 'AprilTag3' | 'ArUco';
 export type CameraStatus = 'requesting' | 'ready' | 'error' | 'unsupported';
 export type DetectionCorner = [number, number];
-export type PerformanceProfile = 'battery' | 'balanced' | 'precision';
+export type PerformanceProfile = 'battery' | 'balanced' | 'precision' | 'full';
 export type DetectorBackend = 'wasm' | 'unavailable';
 
 export const APRILTAG_FAMILIES = [
@@ -87,6 +87,13 @@ export const PERFORMANCE_PROFILES: Record<PerformanceProfile, PerformanceProfile
     width: 960,
     height: 540,
     frameSkip: 3,
+  },
+  full: {
+    label: '全力モード',
+    description: 'カメラの最高解像度と高フレームレートを要求し、検出FPSを表示',
+    width: 16384,
+    height: 16384,
+    frameSkip: 1,
   },
   precision: {
     label: 'Precision',

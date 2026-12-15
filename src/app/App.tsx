@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { CameraView } from './components/CameraView';
 import { DetectionInfo } from './components/DetectionInfo';
 import { ControlPanel } from './components/ControlPanel';
@@ -9,6 +9,7 @@ import {
   DetectionResult,
   DetectionSettings,
   DetectorBackend,
+  PerformanceProfile,
 } from './types/detection';
 
 export default function App() {
@@ -22,6 +23,8 @@ export default function App() {
     families: 'all',
     performanceProfile: 'balanced',
   });
+
+  const normalProfile = useRef<Exclude<PerformanceProfile, 'full'>>('balanced');
 
   const handleToggleDetection = () => {
     if (cameraStatus !== 'ready') {
@@ -37,7 +40,16 @@ export default function App() {
   };
 
   const handleSettingsChange = (newSettings: DetectionSettings) => {
+    if (newSettings.performanceProfile !== 'full') {
+      normalProfile.current = newSettings.performanceProfile;
+    }
     setSettings(newSettings);
+  };
+
+  const handleToggleFullSpeed = () => {
+    const enabled = settings.performanceProfile !== 'full';
+    setSettings({ ...settings, performanceProfile: enabled ? 'full' : normalProfile.current });
+    if (enabled) setIsDetecting(true);
   };
 
   const handleCameraStateChange = (status: CameraStatus, message?: string) => {
@@ -78,6 +90,7 @@ export default function App() {
           detectorBackend={detectorBackend}
           settings={settings}
           onToggleDetection={handleToggleDetection}
+          onToggleFullSpeed={handleToggleFullSpeed}
         />
       </div>
     </div>

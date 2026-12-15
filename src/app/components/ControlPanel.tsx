@@ -24,6 +24,7 @@ interface ControlPanelProps {
   detectorBackend: DetectorBackend;
   settings: DetectionSettings;
   onToggleDetection: () => void;
+  onToggleFullSpeed: () => void;
 }
 
 const cameraLabels: Record<CameraStatus, string> = {
@@ -40,8 +41,10 @@ export function ControlPanel({
   detectorBackend,
   settings,
   onToggleDetection,
+  onToggleFullSpeed,
 }: ControlPanelProps) {
   const [isSheetOpen, setIsSheetOpen] = useState(false);
+  const fullSpeed = settings.performanceProfile === 'full';
   const isReady = cameraStatus === 'ready';
   const performanceProfile = PERFORMANCE_PROFILES[settings.performanceProfile];
   const realtimeFamilies = getRealtimeDetectorFamilies(settings);
@@ -50,7 +53,7 @@ export function ControlPanel({
   return (
     <>
       <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex justify-center px-4 pb-[calc(env(safe-area-inset-bottom)+1rem)]">
-        <div className="pointer-events-auto flex w-full max-w-md items-center gap-3 rounded-[32px] border border-white/[0.12] bg-neutral-950/[0.58] p-3 text-white shadow-[0_24px_80px_rgba(0,0,0,0.42)] backdrop-blur-xl">
+        <div className="pointer-events-auto flex w-full max-w-md items-center gap-2 rounded-[32px] sm:gap-3 border border-white/[0.12] bg-neutral-950/[0.58] p-3 text-white shadow-[0_24px_80px_rgba(0,0,0,0.42)] backdrop-blur-xl">
           <button
             onClick={() => setIsSheetOpen(true)}
             className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-white/10 bg-white/[0.07] text-white transition-colors hover:bg-white/[0.12]"
@@ -62,7 +65,7 @@ export function ControlPanel({
           <button
             onClick={onToggleDetection}
             disabled={!isReady}
-            className={`flex min-w-0 flex-1 items-center justify-center gap-2 rounded-[24px] px-2 py-4 text-base font-bold transition-all active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60 ${
+            className={`flex min-w-0 flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-[24px] px-2 py-4 text-sm sm:text-base font-bold transition-all active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60 ${
               isDetecting
                 ? 'bg-red-500 text-white hover:bg-red-600'
                 : 'bg-emerald-500 text-white hover:bg-emerald-600'
@@ -70,23 +73,33 @@ export function ControlPanel({
           >
             {cameraStatus === 'requesting' ? (
               <>
-                <LoaderCircle className="h-5 w-5 animate-spin" />
+                <LoaderCircle className="hidden h-5 w-5 animate-spin sm:block" />
                 カメラ準備中
               </>
             ) : isDetecting ? (
               <>
-                <CameraOff className="h-5 w-5" />
+                <CameraOff className="hidden h-5 w-5 sm:block" />
                 検出停止
               </>
             ) : (
               <>
-                <Camera className="h-5 w-5" />
+                <Camera className="hidden h-5 w-5 sm:block" />
                 検出開始
               </>
             )}
           </button>
 
-          <div className="w-16 shrink-0 text-right">
+          <button
+            type="button"
+            onClick={onToggleFullSpeed}
+            disabled={!isReady && !fullSpeed}
+            aria-pressed={fullSpeed}
+            className="shrink-0 rounded-2xl border border-white/10 px-3 py-3 text-xs font-semibold transition-colors hover:bg-white/15 aria-pressed:bg-amber-300 aria-pressed:text-neutral-950 disabled:opacity-60"
+          >
+            全力モード
+          </button>
+
+          <div className="w-10 shrink-0 text-right">
             <p className="text-[10px] uppercase tracking-[0.22em] text-white/[0.42]">Hits</p>
             <p className="mt-1 text-lg font-semibold leading-none">{detections.length}</p>
             <p

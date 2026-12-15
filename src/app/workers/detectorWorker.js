@@ -175,7 +175,7 @@ async function detect(job) {
     if (april) {
       const profile = job.settings.performanceProfile;
       if (april.profile !== profile) {
-        const decimate = profile === 'battery' ? 2.5 : profile === 'precision' ? 1 : 2;
+        const decimate = profile === 'battery' ? 2.5 : (profile === 'precision' || profile === 'full') ? 1 : 2;
         april.setOptions(decimate, 0, 1, 1, 0, 0, 0);
         april.profile = profile;
       }
