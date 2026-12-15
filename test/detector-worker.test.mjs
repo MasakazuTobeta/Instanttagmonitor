@@ -40,10 +40,11 @@ function mockRuntime(prefix, log, detections) {
   return module;
 }
 
-function detection(family, x = 1, id = 42) {
+function detection(family, x = 1, id = 42, hamming = 0) {
   return {
     id,
     family,
+    hamming,
     corners: [{ x, y: 2 }, { x: x + 2, y: 2 }, { x: x + 2, y: 4 }, { x, y: 4 }],
   };
 }
@@ -184,4 +185,23 @@ test('a dense square suppresses only coarser readings of the same border', async
     ['tag36h11', 0], ['DICT_4X4_1000', 560], ['DICT_6X6_50', 3],
     ['DICT_6X6_50', 3], ['tagCircle21h7', 2],
   ]);
+});
+
+test('short AprilTag codes require an exact match when multiple families are selected', async () => {
+  const worker = createWorker({
+    squareDetections: [detection('DICT_4X4_1000', 50)],
+    aprilDetections: [
+      detection('tag16h5', 5, 0, 1),
+      detection('tag16h5', 10, 1),
+      detection('tagCircle21h7', 15, 2, 1),
+      detection('tagCircle21h7', 20, 3),
+      detection('tag25h9', 25, 4, 1),
+    ],
+  });
+  const multi = await worker.detect(1, 'all');
+  assert.deepEqual(multi.detections.map(({ id }) => id), [42, 1, 3, 4]);
+
+  // Supply only the configured family's native results in single-family mode.
+  const single = createWorker({ aprilDetections: [detection('tag16h5', 5, 0, 1)] });
+  assert.deepEqual((await single.detect(1, ['tag16h5'])).detections.map(({ id }) => id), [0]);
 });
