@@ -62,7 +62,7 @@ export function ControlPanel({
           <button
             onClick={onToggleDetection}
             disabled={!isReady}
-            className={`flex min-w-0 flex-1 items-center justify-center gap-3 rounded-[24px] px-6 py-4 text-base font-bold transition-all active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60 ${
+            className={`flex min-w-0 flex-1 items-center justify-center gap-2 rounded-[24px] px-2 py-4 text-base font-bold transition-all active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60 ${
               isDetecting
                 ? 'bg-red-500 text-white hover:bg-red-600'
                 : 'bg-emerald-500 text-white hover:bg-emerald-600'
@@ -76,7 +76,7 @@ export function ControlPanel({
             ) : isDetecting ? (
               <>
                 <CameraOff className="h-5 w-5" />
-                停止
+                検出停止
               </>
             ) : (
               <>
