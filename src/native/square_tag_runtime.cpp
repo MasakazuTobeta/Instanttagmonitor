@@ -5,8 +5,10 @@
 #include <memory>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 #include "aruco3cuda/apriltag/small_cpu/video_detector.hpp"
+#include "aruco3cuda/dictionary.hpp"
 #include "cpu_detector.hpp"
 
 namespace {
@@ -18,6 +20,15 @@ const std::array<const char*, 16> dictionaries{
         "DICT_7X7_50", "DICT_7X7_100", "DICT_7X7_250", "DICT_7X7_1000"};
 std::unique_ptr<aruco3cuda::apriltag_small_cpu::VideoDetector> video;
 std::array<std::unique_ptr<aruco3cuda::cpu::CpuDetector>, 16> readers;
+// Smaller OpenCV dictionaries are prefixes. Share a scan only when the
+// larger dictionary accepts the same number of corrected bits.
+struct Scan {
+    std::size_t reader;
+    int side;
+    int corrections;
+    std::vector<const aruco3cuda::DictionaryTable*> families;
+};
+std::vector<Scan> scans;
 std::vector<std::uint8_t> pixels;
 std::uint32_t selection = 1;
 int width = 0, height = 0, stride = 0;
@@ -53,6 +64,7 @@ int st_init() {
         cv::setNumThreads(1);
         video = std::make_unique<aruco3cuda::apriltag_small_cpu::VideoDetector>();
         readers = {};
+        scans.clear();
         invalidate_image();
         return 1;
     } catch (...) {
@@ -68,8 +80,27 @@ int st_set_families(std::uint32_t mask) {
     if (mask & ~kSupported)
         return 0;
     try {
+        aruco3cuda::DetectorConfig config;
+        // Keep small camera tags above the candidate perimeter cutoff.
+        config.min_side_length_canonical_img_px_ = 16;
+        config.min_marker_length_ratio_original_img_ = 0.006F;
+        std::vector<Scan> selected;
         for (std::size_t i = 0; i < readers.size(); ++i) {
-            if (!(mask & (1U << (i + 7))) || readers[i])
+            if (!(mask & (1U << (i + 7))))
+                continue;
+            const auto* table = aruco3cuda::find_builtin_dictionary(dictionaries[i]);
+            if (!table)
+                return 0;
+            const int corrections = static_cast<int>(table->max_correction_bits_ * config.error_correction_rate_);
+            if (selected.empty() || selected.back().side != table->marker_size_ ||
+                selected.back().corrections != corrections)
+                selected.push_back({i, table->marker_size_, corrections, {}});
+            selected.back().reader = i;
+            selected.back().families.push_back(table);
+        }
+        for (const auto& scan : selected) {
+            const auto i = scan.reader;
+            if (readers[i])
                 continue;
             auto reader = std::make_unique<aruco3cuda::cpu::CpuDetector>();
             std::string error;
@@ -77,12 +108,13 @@ int st_set_families(std::uint32_t mask) {
             options.parallel_windows_ = false;
             options.parallel_decode_ = false;
             options.shared_square_payload_ = true;
-            if (reader->initialize(dictionaries[i], {}, &error, options) != aruco3cuda::Status::kOk)
+            if (reader->initialize(dictionaries[i], config, &error, options) != aruco3cuda::Status::kOk)
                 return 0;
             readers[i] = std::move(reader);
         }
         if (selection != mask && video)
             video->reset();
+        scans = std::move(selected);
         selection = mask;
         return 1;
     } catch (...) {
@@ -117,15 +149,18 @@ const Result* st_detect() {
             for (const auto& tag : video->detect(gray))
                 append(out, first, tag.id_, "tag36h11", tag.corners_px_);
         }
-        for (std::size_t i = 0; i < readers.size(); ++i) {
-            if (!(selection & (1U << (i + 7))))
-                continue;
+        for (const auto& scan : scans) {
+            const auto i = scan.reader;
             aruco3cuda::cpu::CpuResult tags;
             std::string error;
             if (!readers[i] || readers[i]->detect(gray, &tags, &error) != aruco3cuda::Status::kOk)
                 return &result;
-            for (std::size_t j = 0; j < tags.ids_.size(); ++j)
-                append(out, first, tags.ids_[j], dictionaries[i], tags.corners_[j]);
+            for (std::size_t j = 0; j < tags.ids_.size(); ++j) {
+                for (const auto* family : scan.families) {
+                    if (tags.ids_[j] < family->code_count_)
+                        append(out, first, tags.ids_[j], family->name_, tags.corners_[j]);
+                }
+            }
         }
         out << ']';
         json = out.str();

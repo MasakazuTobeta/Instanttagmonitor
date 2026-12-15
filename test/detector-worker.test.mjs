@@ -51,6 +51,7 @@ function detection(family, x = 1, id = 42) {
 function createWorker({
   delaySquareTag = Promise.resolve(),
   squareDetections = [detection('DICT_4X4_1000')],
+  aprilDetections = [detection('tag25h9', 65)],
 } = {}) {
   const log = [];
   const scriptLoads = [];
@@ -72,7 +73,7 @@ function createWorker({
       };
     } else {
       assert.ok(url.endsWith('/apriltag_wasm.js'));
-      agent.AprilTagWasm = async () => mockRuntime('atagjs', log, [detection('tag25h9')]);
+      agent.AprilTagWasm = async () => mockRuntime('atagjs', log, aprilDetections);
     }
   }
   runInNewContext(workerSource, {
@@ -166,4 +167,21 @@ test('all mode chooses the smallest matching ArUco capacity at each position', {
     ['DICT_4X4_1000', 999, 42],
   ]);
   assert.ok(reply.detections.some(marker => marker.family === 'tag25h9'));
+});
+
+test('a dense square suppresses only coarser readings of the same border', async () => {
+  const alias = detection('DICT_4X4_1000', 1.12, 560);
+  alias.corners.push(alias.corners.shift());
+  const worker = createWorker({
+    squareDetections: [
+      alias, detection('tag36h11', 1, 0), detection('DICT_4X4_1000', 8, 560),
+      detection('DICT_6X6_50', 20, 3), detection('DICT_6X6_50', 30, 3),
+    ],
+    aprilDetections: [detection('tag16h5', 20, 27), detection('tagCircle21h7', 30, 2)],
+  });
+  const reply = await worker.detect(1, 'all');
+  assert.deepEqual(reply.detections.map(tag => [tag.family, tag.id]), [
+    ['tag36h11', 0], ['DICT_4X4_1000', 560], ['DICT_6X6_50', 3],
+    ['DICT_6X6_50', 3], ['tagCircle21h7', 2],
+  ]);
 });

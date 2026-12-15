@@ -13,7 +13,6 @@ masks.tag36h11 = 1;
 const width = 640;
 const height = 480;
 const stride = width + 8;
-const cellPixels = 16;
 
 function makeFrame(...markers) {
   const frame = new Uint8Array(stride * height);
@@ -21,10 +20,11 @@ function makeFrame(...markers) {
     frame.fill(255, y * stride, y * stride + width);
   }
 
-  for (const { family, left, top, rotate = false } of markers) {
+  for (const { family, left, top, rotate = false, cellPixels = 16, bitErrors = 0 } of markers) {
     const [, side, hex] = samples[family];
     const gridSide = side + 2;
-    const pattern = BigInt(`0x${hex}`);
+    let pattern = BigInt(`0x${hex}`);
+    for (let i = 0; i < bitErrors; i++) pattern ^= 1n << BigInt(i * (side + 1));
     for (let y = 0; y < gridSide; y++) {
       for (let x = 0; x < gridSide; x++) {
         const border = x === 0 || x === gridSide - 1 || y === 0 || y === gridSide - 1;
@@ -50,7 +50,7 @@ function verifyMarker(detection, marker) {
   assert.equal(detection.family, marker.family);
   assert.equal(detection.id, id);
   assert.equal(detection.corners.length, 4);
-  const { left, top, rotate } = marker;
+  const { left, top, rotate, cellPixels = 16 } = marker;
   const right = left + (side + 2) * cellPixels;
   const bottom = top + (side + 2) * cellPixels;
   const corners = [[left, top], [right, top], [right, bottom], [left, bottom]];
@@ -141,6 +141,24 @@ async function verify(module) {
 
   const fullMask = Object.values(masks).reduce((result, mask) => result | mask, 0);
   assert.equal(setFamilies(fullMask), 1, 'select all square-tag families');
+  // Small markers with distinct physical locations must survive the all-family scan.
+  for (const size of [4, 5, 6, 7]) {
+    const family = `DICT_${size}X${size}_50`;
+    const marker = { family, left: 120, top: 140, cellPixels: 5 };
+    const results = detectFrame([marker, { ...marker, left: 320 }]);
+    const hits = results.filter(tag => tag.family === family && tag.id === samples[family][0]);
+    assert.equal(hits.length, 2, `small repeated ${family}`);
+  }
+  // Larger dictionaries have smaller correction budgets for these payload sizes.
+  for (const [family, bitErrors] of [['DICT_6X6_50', 3], ['DICT_7X7_50', 5]]) {
+    for (const mask of [masks[family], fullMask]) {
+      assert.equal(setFamilies(mask), 1);
+      const results = detectFrame([{ family, left: 100, top: 100, bitErrors }]);
+      const id = samples[family][0];
+      assert.ok(results.some(tag => tag.family === family && tag.id === id));
+      assert.ok(!results.some(tag => tag.family === family.replace('_50', '_1000') && tag.id === id));
+    }
+  }
   const sharedMarker = { family: 'DICT_4X4_50', left: 96, top: 120 };
   const repeatedMarker = { ...sharedMarker, left: 240 };
   const exclusiveMarker = { ...aruco, left: 400 };
