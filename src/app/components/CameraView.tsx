@@ -1,3 +1,4 @@
+import { RecordingControl } from './RecordingControl';
 import { useEffect, useRef, useState } from 'react';
 import {
   CameraStatus,
@@ -30,6 +31,7 @@ export function CameraView({
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const captureCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const cameraRequest = useRef(0);
   const streamRef = useRef<MediaStream | null>(null);
   const animationFrameRef = useRef<number | null>(null);
   const workerRef = useRef<Worker | null>(null);
@@ -206,6 +208,7 @@ export function CameraView({
     stopDetection();
     stopCamera();
     clearDetectionHistory();
+    const request = cameraRequest.current;
     updateCameraState('requesting');
 
     if (!window.isSecureContext) {
@@ -228,17 +231,27 @@ export function CameraView({
         },
       });
 
-      if (videoRef.current) {
-        const video = videoRef.current;
-        video.srcObject = stream;
-        streamRef.current = stream;
-        await video.play();
-        await ensureVideoMetadata(video);
-        resizeCanvas();
+      if (request !== cameraRequest.current || !videoRef.current) {
+        stream.getTracks().forEach(track => track.stop());
+        return;
       }
-
+      const video = videoRef.current;
+      video.srcObject = stream;
+      streamRef.current = stream;
+      stream.getVideoTracks()[0].addEventListener('ended', () => {
+        if (request !== cameraRequest.current) return;
+        stopCamera();
+        updateCameraState('error', 'カメラの接続が切れました。');
+      }, { once: true });
+      await video.play();
+      if (request !== cameraRequest.current) return;
+      await ensureVideoMetadata(video);
+      if (request !== cameraRequest.current) return;
+      resizeCanvas();
       updateCameraState('ready');
     } catch (err) {
+      if (request !== cameraRequest.current) return;
+      stopCamera();
       console.error('Camera access error:', err);
       const message =
         err instanceof DOMException && err.name === 'NotAllowedError'
@@ -249,6 +262,7 @@ export function CameraView({
   };
 
   const stopCamera = () => {
+    cameraRequest.current += 1;
     if (streamRef.current) {
       streamRef.current.getTracks().forEach(track => track.stop());
       streamRef.current = null;
@@ -473,6 +487,7 @@ export function CameraView({
       <div className="pointer-events-none absolute bottom-36 left-4 z-10 hidden rounded-full border border-emerald-400/40 bg-emerald-500/10 px-3 py-1 text-xs font-medium text-emerald-200 backdrop-blur sm:block">
         {pipelineLabel}
       </div>
+      <RecordingControl stream={cameraStatus === 'ready' ? streamRef.current : null} />
       {cameraStatus === 'requesting' && (
         <div className="absolute inset-0 flex items-center justify-center bg-black/40 backdrop-blur-sm">
           <div className="rounded-2xl border border-white/10 bg-black/60 px-5 py-4 text-sm text-white">
