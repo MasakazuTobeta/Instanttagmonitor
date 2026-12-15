@@ -28,12 +28,15 @@ export function CameraView({
   onCameraStateChange,
 }: CameraViewProps) {
   const performanceConfig = PERFORMANCE_PROFILES[settings.performanceProfile];
+  const fullSpeed = settings.performanceProfile === 'full';
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const captureCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const cameraRequest = useRef(0);
   const streamRef = useRef<MediaStream | null>(null);
-  const animationFrameRef = useRef<number | null>(null);
+  const cancelFrameRef = useRef<(() => void) | null>(null);
+  const completedFramesRef = useRef(0);
+  const [detectionFps, setDetectionFps] = useState<number | null>(null);
   const workerRef = useRef<Worker | null>(null);
   const workerBusyRef = useRef(false);
   const generationRef = useRef(0);
@@ -104,6 +107,18 @@ export function CameraView({
     };
   }, [cameraStatus, settings]);
 
+  useEffect(() => {
+    if (!fullSpeed || !isDetecting || cameraStatus !== 'ready') return;
+    let lastSample = performance.now();
+    const timer = window.setInterval(() => {
+      const now = performance.now();
+      setDetectionFps(completedFramesRef.current * 1000 / (now - lastSample));
+      completedFramesRef.current = 0;
+      lastSample = now;
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [fullSpeed, isDetecting, cameraStatus, settings]);
+
   const updateCameraState = (status: CameraStatus, message?: string) => {
     setCameraStatus(status);
     setError(status === 'ready' ? null : message ?? null);
@@ -162,6 +177,8 @@ export function CameraView({
         if (!isDetectingRef.current) {
           return;
         }
+
+        if (event.data.backend === 'wasm') completedFramesRef.current += 1;
 
         const stableDetections = filterStableDetections(event.data.detections);
         drawDetections(stableDetections);
@@ -222,14 +239,13 @@ export function CameraView({
     }
 
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: false,
-        video: {
-          facingMode: { ideal: 'environment' },
-          width: { ideal: performanceConfig.width },
-          height: { ideal: performanceConfig.height },
-        },
-      });
+      const constraints = {
+        facingMode: { ideal: 'environment' },
+        width: { ideal: performanceConfig.width },
+        height: { ideal: performanceConfig.height },
+        ...(fullSpeed ? { frameRate: { ideal: 240 }, resizeMode: { ideal: 'none' } } : {}),
+      };
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: constraints });
 
       if (request !== cameraRequest.current || !videoRef.current) {
         stream.getTracks().forEach(track => track.stop());
@@ -279,8 +295,8 @@ export function CameraView({
     }
 
     const captureCanvas = captureCanvasRef.current;
-    const width = video.videoWidth || performanceConfig.width;
-    const height = video.videoHeight || performanceConfig.height;
+    const width = video.videoWidth;
+    const height = video.videoHeight;
 
     if (captureCanvas.width !== width || captureCanvas.height !== height) {
       captureCanvas.width = width;
@@ -309,16 +325,32 @@ export function CameraView({
   const startDetection = () => {
     stopDetection();
     frameRef.current = 0;
+    let lastMediaTime = -1;
+
+    const scheduleFrame = (video: HTMLVideoElement) => {
+      if (fullSpeed && typeof video.requestVideoFrameCallback === 'function') {
+        const id = video.requestVideoFrameCallback(detectFrame);
+        cancelFrameRef.current = () => video.cancelVideoFrameCallback(id);
+      } else {
+        const id = requestAnimationFrame(detectFrame);
+        cancelFrameRef.current = () => cancelAnimationFrame(id);
+      }
+    };
 
     const detectFrame = () => {
-      if (!videoRef.current || !isDetectingRef.current) {
+      if (!videoRef.current || !isDetectingRef.current || document.hidden) {
         return;
       }
 
       const video = videoRef.current;
-      if (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) {
-        animationFrameRef.current = requestAnimationFrame(detectFrame);
+      scheduleFrame(video);
+      if (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || !video.videoWidth || !video.videoHeight) {
         return;
+      }
+
+      if (fullSpeed && typeof video.requestVideoFrameCallback !== 'function') {
+        if (video.currentTime === lastMediaTime) return;
+        lastMediaTime = video.currentTime;
       }
 
       resizeCanvas();
@@ -331,7 +363,6 @@ export function CameraView({
           setPipelineLabel('No detector families selected');
           clearCanvas();
           onDetectionUpdate(EMPTY_DETECTIONS, 'unavailable');
-          animationFrameRef.current = requestAnimationFrame(detectFrame);
           return;
         }
 
@@ -347,8 +378,8 @@ export function CameraView({
           workerBusyRef.current = true;
           const request: DetectionWorkerRequest = {
             type: 'detect',
-            width: video.videoWidth || performanceConfig.width,
-            height: video.videoHeight || performanceConfig.height,
+            width: video.videoWidth,
+            height: video.videoHeight,
             frame: frameRef.current,
             generation: generationRef.current,
             settings,
@@ -367,20 +398,18 @@ export function CameraView({
           }
         }
       }
-
-      animationFrameRef.current = requestAnimationFrame(detectFrame);
     };
 
-    detectFrame();
+    if (videoRef.current) scheduleFrame(videoRef.current);
   };
 
   const stopDetection = () => {
     generationRef.current += 1;
     workerRef.current?.postMessage({ type: 'reset' });
-    if (animationFrameRef.current !== null) {
-      cancelAnimationFrame(animationFrameRef.current);
-      animationFrameRef.current = null;
-    }
+    cancelFrameRef.current?.();
+    cancelFrameRef.current = null;
+    completedFramesRef.current = 0;
+    setDetectionFps(null);
 
     workerBusyRef.current = false;
     clearDetectionHistory();
@@ -394,8 +423,8 @@ export function CameraView({
     }
 
     const canvas = canvasRef.current;
-    const width = videoRef.current.videoWidth || performanceConfig.width;
-    const height = videoRef.current.videoHeight || performanceConfig.height;
+    const width = videoRef.current.videoWidth;
+    const height = videoRef.current.videoHeight;
 
     if (canvas.width !== width || canvas.height !== height) {
       canvas.width = width;
@@ -487,6 +516,12 @@ export function CameraView({
       <div className="pointer-events-none absolute bottom-36 left-4 z-10 hidden rounded-full border border-emerald-400/40 bg-emerald-500/10 px-3 py-1 text-xs font-medium text-emerald-200 backdrop-blur sm:block">
         {pipelineLabel}
       </div>
+      {fullSpeed && isDetecting && cameraStatus === 'ready' && (
+        <div className="pointer-events-none absolute bottom-[calc(env(safe-area-inset-bottom)+7rem)] left-4 z-10 rounded-xl border border-white/15 bg-neutral-950/85 px-3 py-2 text-xs text-white">
+          <div className="font-semibold tabular-nums">検出 {detectionFps?.toFixed(1) ?? '—'} FPS</div>
+          <div className="text-white/70">{videoRef.current?.videoWidth} × {videoRef.current?.videoHeight}</div>
+        </div>
+      )}
       <RecordingControl stream={cameraStatus === 'ready' ? streamRef.current : null} />
       {cameraStatus === 'requesting' && (
         <div className="absolute inset-0 flex items-center justify-center bg-black/40 backdrop-blur-sm">
