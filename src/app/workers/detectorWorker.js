@@ -107,14 +107,12 @@ function configureFamilies(detector, mask) {
   }
 }
 
-function sameQuadrilateral(first, second) {
+function sameQuadrilateral(first, second, tolerance = 0.05) {
   const squaredDistance = (a, b) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2;
   const shortestSideSquared = Math.min(...[first, second].flatMap(corners =>
     corners.map((point, index) => squaredDistance(point, corners[(index + 1) % 4])),
   ));
-  // Dictionary aliases can refine the same border with slightly different
-  // subpixel fits. Require all corners to agree within 5% of the shorter edge.
-  const toleranceSquared = 0.0025 * shortestSideSquared;
+  const toleranceSquared = tolerance ** 2 * shortestSideSquared;
   return [0, 1, 2, 3].some(rotation => first.every((point, index) =>
     squaredDistance(point, second[(index + rotation) % 4]) <= toleranceSquared,
   ));
@@ -137,7 +135,17 @@ function removeDictionaryAliases(detections) {
       result[aliasIndex] = detection;
     }
   }
-  return result;
+  // A finer grid can alias a coarser code when sampled at fewer cell centers.
+  // Compare the physical border across rotations, never just the marker ID.
+  const sides = result.map(({ family }) => {
+    if (family === 'tag36h11') return 6;
+    if (family === 'tag25h9') return 5;
+    if (family === 'tag16h5') return 4;
+    return Number(/^DICT_([4-7])X/.exec(family)?.[1] ?? 0);
+  });
+  return result.filter((marker, i) => !sides[i] || !result.some((other, j) =>
+    sides[j] > sides[i] && sameQuadrilateral(marker.corners, other.corners, 0.1),
+  ));
 }
 
 async function detect(job) {

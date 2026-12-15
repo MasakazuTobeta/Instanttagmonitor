@@ -1,4 +1,4 @@
-const CACHE_NAME = 'instanttagmonitor-shell-v2';
+const CACHE_NAME = 'instanttagmonitor-shell-v3';
 
 self.addEventListener('install', event => {
   event.waitUntil(self.skipWaiting());
