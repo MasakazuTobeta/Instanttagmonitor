@@ -5,6 +5,8 @@ const APRILTAG_FAMILIES = [
   'tag36h11', 'tag25h9', 'tag16h5', 'tagCircle21h7', 'tagCircle49h12',
   'tagStandard41h12', 'tagStandard52h13',
 ];
+// Short payloads have fewer bits to distinguish their codes from background patterns.
+const EXACT_IN_MULTI_FAMILY = new Set(['tag16h5', 'tagCircle21h7']);
 const ARUCO_FAMILIES = [4, 5, 6, 7].flatMap(size =>
   [50, 100, 250, 1000].map(count => `DICT_${size}X${size}_${count}`),
 );
@@ -70,7 +72,7 @@ function loadSquareTag() {
   return squareTagPromise;
 }
 
-function readDetections(detector, job) {
+function readDetections(detector, job, requireExactShortCodes = false) {
   const pointer = detector.setImageBuffer(job.width, job.height, job.width);
   if (!pointer) {
     throw new Error('Detector could not allocate the grayscale frame');
@@ -89,12 +91,17 @@ function readDetections(detector, job) {
   }
   const json = detector.module.getValue(result + 4, 'i32');
   const bytes = new Uint8Array(detector.module.HEAPU8.buffer, json, length);
-  return JSON.parse(textDecoder.decode(bytes)).map(detection => ({
-    id: detection.id,
-    tagType: detection.family.startsWith('DICT_') ? 'ArUco' : 'AprilTag',
-    family: detection.family,
-    corners: detection.corners.map(corner => [corner.x, corner.y]),
-  }));
+  const detections = JSON.parse(textDecoder.decode(bytes));
+  return detections
+    .filter(({ family, hamming }) =>
+      !requireExactShortCodes || !EXACT_IN_MULTI_FAMILY.has(family) || hamming === 0,
+    )
+    .map(detection => ({
+      id: detection.id,
+      tagType: detection.family.startsWith('DICT_') ? 'ArUco' : 'AprilTag',
+      family: detection.family,
+      corners: detection.corners.map(corner => [corner.x, corner.y]),
+    }));
 }
 
 function configureFamilies(detector, mask) {
@@ -180,7 +187,8 @@ async function detect(job) {
         april.profile = profile;
       }
       configureFamilies(april, aprilMask);
-      detections.push(...readDetections(april, job));
+      const multipleFamilies = (mask & (mask - 1)) !== 0;
+      detections.push(...readDetections(april, job, multipleFamilies));
     }
     self.postMessage({...response, detections: removeDictionaryAliases(detections), backend: 'wasm'});
   } catch (error) {
