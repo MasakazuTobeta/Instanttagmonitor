@@ -109,7 +109,7 @@ export function TriOrbSettings({ settings, detections, onChange, onStartCalibrat
           ))}
         </ul>
       ) : <p className="text-xs text-amber-100">測位に使うタグを登録してください。</p>}
-      <a className="block text-xs text-amber-200 underline underline-offset-4" href={import.meta.env.BASE_URL + 'TriOrb-512-A4.pdf'}
+      <a className="block text-xs text-amber-200 underline underline-offset-4" href={import.meta.env.BASE_URL + 'TriOrb-512-A4.pdf?v=arc'}
         target="_blank" rel="noreferrer">Arc A4テスト用紙（原寸印刷）</a>
       <div className="space-y-2 border-t border-white/15 pt-3">
         <div className="flex items-center justify-between">
