@@ -97,7 +97,7 @@ export function ControlPanel({
             aria-pressed={fullSpeed}
             className="shrink-0 rounded-2xl border border-white/10 px-3 py-3 text-xs font-semibold transition-colors hover:bg-white/15 aria-pressed:bg-amber-300 aria-pressed:text-neutral-950 disabled:opacity-60"
           >
-            全力モード
+            {PERFORMANCE_PROFILES.full.label}
           </button>
 
           <div className="w-10 shrink-0 text-right">
