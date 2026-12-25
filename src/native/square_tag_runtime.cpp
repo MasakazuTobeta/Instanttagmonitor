@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <iomanip>
 #include <memory>
@@ -10,9 +11,11 @@
 #include "aruco3cuda/apriltag/small_cpu/video_detector.hpp"
 #include "aruco3cuda/dictionary.hpp"
 #include "cpu_detector.hpp"
+#include "triorb_detector.hpp"
 
 namespace {
-constexpr std::uint32_t kSupported = 1U | (((1U << 16) - 1) << 7);
+constexpr std::uint32_t kTriOrb = 1U << 23;
+constexpr std::uint32_t kSupported = 1U | kTriOrb | (((1U << 16) - 1) << 7);
 const std::array<const char*, 16> dictionaries{
         "DICT_4X4_50", "DICT_4X4_100", "DICT_4X4_250", "DICT_4X4_1000",
         "DICT_5X5_50", "DICT_5X5_100", "DICT_5X5_250", "DICT_5X5_1000",
@@ -31,6 +34,7 @@ struct Scan {
 std::vector<Scan> scans;
 std::vector<std::uint8_t> pixels;
 std::uint32_t selection = 1;
+double focal_px = 0;
 int width = 0, height = 0, stride = 0;
 std::string json;
 struct Result {
@@ -44,7 +48,7 @@ void invalidate_image() {
 
 template <class Corners>
 void append(std::ostringstream& out, bool& first, int id, const char* family,
-            const Corners& corners) {
+            const Corners& corners, const triorb::Detection* tag = nullptr) {
     if (!first)
         out << ',';
     first = false;
@@ -54,7 +58,16 @@ void append(std::ostringstream& out, bool& first, int id, const char* family,
             out << ',';
         out << "{\"x\":" << corners[i].x << ",\"y\":" << corners[i].y << '}';
     }
-    out << "]}";
+    out << ']';
+    if (tag) {
+        out << ",\"refined\":" << (tag->refined ? "true" : "false");
+        if (tag->pose) {
+            const auto& t = tag->pose->translation;
+            out << ",\"translation\":[" << t[0] << ',' << t[1] << ',' << t[2]
+                << "],\"poseErrorPx\":" << tag->pose->error_px;
+        }
+    }
+    out << '}';
 }
 }  // namespace
 
@@ -64,6 +77,8 @@ int st_init() {
         cv::setNumThreads(1);
         video = std::make_unique<aruco3cuda::apriltag_small_cpu::VideoDetector>();
         readers = {};
+        selection = 1;
+        focal_px = 0;
         scans.clear();
         invalidate_image();
         return 1;
@@ -75,6 +90,12 @@ void st_reset() {
     if (video)
         video->reset();
     invalidate_image();
+}
+int st_set_focal_px(double value) {
+    if (!std::isfinite(value) || value < 0)
+        return 0;
+    focal_px = value;
+    return 1;
 }
 int st_set_families(std::uint32_t mask) {
     if (mask & ~kSupported)
@@ -148,6 +169,10 @@ const Result* st_detect() {
         if (selection & 1U) {
             for (const auto& tag : video->detect(gray))
                 append(out, first, tag.id_, "tag36h11", tag.corners_px_);
+        }
+        if (selection & kTriOrb) {
+            for (const auto& tag : triorb::detect(gray, focal_px))
+                append(out, first, tag.id, "TriOrb512", tag.corners, &tag);
         }
         for (const auto& scan : scans) {
             const auto i = scan.reader;

@@ -6,9 +6,13 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const { samples } = JSON.parse(readFileSync(new URL('../test/square-tag-samples.json', import.meta.url)));
+const triOrb = JSON.parse(readFileSync(new URL('../src/native/triorb512.json', import.meta.url)));
+assert.equal(triOrb.length, 512);
+samples.TriOrb512 = [511, 6, BigInt(`0b${triOrb[511]}`).toString(16)];
 const arucoFamilies = Object.keys(samples).filter(family => family.startsWith('DICT_'));
 const masks = Object.fromEntries(arucoFamilies.map((family, index) => [family, 1 << (7 + index)]));
 masks.tag36h11 = 1;
+masks.TriOrb512 = 1 << 23;
 
 const width = 640;
 const height = 480;
@@ -20,10 +24,12 @@ function makeFrame(...markers) {
     frame.fill(255, y * stride, y * stride + width);
   }
 
-  for (const { family, left, top, rotate = false, cellPixels = 16, bitErrors = 0 } of markers) {
+  for (const { family, left, top, rotate = false, cellPixels = 16, bitErrors = 0, id } of markers) {
     const [, side, hex] = samples[family];
     const gridSide = side + 2;
-    let pattern = BigInt(`0x${hex}`);
+    let pattern = family === 'TriOrb512' && id !== undefined
+      ? BigInt(`0b${triOrb[id]}`)
+      : BigInt(`0x${hex}`);
     for (let i = 0; i < bitErrors; i++) pattern ^= 1n << BigInt(i * (side + 1));
     for (let y = 0; y < gridSide; y++) {
       for (let x = 0; x < gridSide; x++) {
@@ -33,8 +39,9 @@ function makeFrame(...markers) {
           continue;
         }
 
-        const col = rotate ? gridSide - 1 - y : x;
-        const row = rotate ? x : y;
+        let col = x;
+        let row = y;
+        for (let turn = 0; turn < Number(rotate); turn++) [col, row] = [gridSide - 1 - row, col];
         for (let dy = 0; dy < cellPixels; dy++) {
           const offset = (top + row * cellPixels + dy) * stride + left + col * cellPixels;
           frame.fill(0, offset, offset + cellPixels);
@@ -48,7 +55,7 @@ function makeFrame(...markers) {
 function verifyMarker(detection, marker) {
   const [id, side] = samples[marker.family];
   assert.equal(detection.family, marker.family);
-  assert.equal(detection.id, id);
+  assert.equal(detection.id, marker.id ?? id);
   assert.equal(detection.corners.length, 4);
   const { left, top, rotate, cellPixels = 16 } = marker;
   const right = left + (side + 2) * cellPixels;
@@ -66,6 +73,7 @@ function verifyMarker(detection, marker) {
 async function verify(module) {
   const init = module.cwrap('st_init', 'number', []);
   const setFamilies = module.cwrap('st_set_families', 'number', ['number']);
+  const setFocal = module.cwrap('st_set_focal_px', 'number', ['number']);
   const setImage = module.cwrap('st_set_img_buffer', 'number', ['number', 'number', 'number']);
   const detect = module.cwrap('st_detect', 'number', []);
   const reset = module.cwrap('st_reset', null, []);
@@ -107,10 +115,63 @@ async function verify(module) {
     verifyFrame();
   }
 
+  const triOrbMarker = { family: 'TriOrb512', id: 16, left: 256, top: 176 };
+  assert.equal(setFamilies(masks.TriOrb512), 1);
+  const [noCamera] = detectFrame([triOrbMarker]);
+  assert.equal(noCamera.translation, undefined, 'pose is opt-in');
+  for (const value of [NaN, -1, Infinity]) assert.equal(setFocal(value), 0);
+  assert.equal(setFocal(640), 1);
+  const cases = [
+    triOrbMarker,
+    { ...triOrbMarker, id: 256, left: 96, top: 272, rotate: true },
+    { ...triOrbMarker, id: 511, left: 400, top: 88, cellPixels: 8 },
+    { ...triOrbMarker, id: 0, cellPixels: 3 },
+  ];
+  for (const marker of cases) {
+    const [tag] = detectFrame([marker]);
+    verifyMarker(tag, marker);
+    const side = (marker.cellPixels ?? 16) * 8;
+    const expected = [(marker.left + side / 2 - width / 2) / side,
+                      (marker.top + side / 2 - height / 2) / side, 640 / side];
+    assert.equal(tag.refined, side >= 32);
+    assert.ok(tag.poseErrorPx >= 0 && tag.poseErrorPx < 1, JSON.stringify(tag));
+    expected.forEach((value, axis) => assert.ok(Math.abs(tag.translation[axis] - value) < 0.02 * expected[2],
+      `axis ${axis} expected ${value}, got ${JSON.stringify(tag)}`));
+  }
+  // Exercise near-frontoparallel poses, including the IPPE half-turn singularity.
+  assert.equal(setFocal(600), 1);
+  const smallSide = 160;
+  const buffer = setImage(smallSide, smallSide, stride);
+  assert.ok(buffer > 0);
+  for (let id = 0; id < triOrb.length; id++) {
+    for (let rotate = 0; rotate < 4; rotate++) {
+      const marker = { family: 'TriOrb512', id, rotate, left: 32, top: 32, cellPixels: 12 };
+      module.HEAPU8.set(makeFrame(marker).subarray(0, smallSide * stride), buffer);
+      const results = readDetections();
+      assert.equal(results.length, 1, `TriOrb ID ${id}, rotation ${rotate}`);
+      const [tag] = results;
+      verifyMarker(tag, marker);
+      assert.ok(tag.refined && tag.translation && Math.abs(tag.translation[2] - 6.25) < 0.1,
+        `TriOrb pose for ID ${id}, rotation ${rotate}: ${JSON.stringify(tag)}`);
+    }
+  }
+
+  assert.equal(setFocal(320), 1);
+  assert.ok(Math.abs(detectFrame([triOrbMarker])[0].translation[2] - 2.5) < 0.05);
+  assert.equal(setFocal(0), 1);
+  assert.equal(detectFrame([triOrbMarker])[0].translation, undefined);
+  verifyFrame({ ...triOrbMarker, bitErrors: 1 });
+  assert.equal(detectFrame([{ ...triOrbMarker, bitErrors: 2 }]).length, 0);
+
   const aprilTag = { family: 'tag36h11', left: 96, top: 150 };
   const aruco = { family: 'DICT_4X4_1000', left: 320, top: 160 };
   assert.equal(setFamilies(masks[aprilTag.family] | masks[aruco.family]), 1);
   verifyFrame(aprilTag, aruco);
+  const mixedMarker = { ...triOrbMarker, left: 472 };
+  assert.equal(setFamilies(masks.tag36h11 | masks[aruco.family] | masks.TriOrb512), 1);
+  verifyFrame(aprilTag, aruco, mixedMarker);
+  assert.equal(setFamilies(masks.tag36h11 | masks[aruco.family]), 1);
+  assert.ok(!detectFrame([mixedMarker]).some(tag => tag.family === 'TriOrb512'));
   reset();
   const resetHeader = detect();
   assert.ok(resetHeader > 0);
@@ -174,7 +235,7 @@ async function verify(module) {
 
   assert.equal(setFamilies(1 << 30), 0, 'reject unknown family mask');
 
-  console.log(`Verified ${Object.keys(samples).length} square tag families, rotation, removal, reset, and invalid Gray8 inputs.`);
+  console.log(`Verified ${Object.keys(samples).length} square tag families, TriOrb positioning, rotation, removal, reset, and invalid Gray8 inputs.`);
 }
 
 const assetDir = fileURLToPath(new URL('../public/vendor/squaretag/', import.meta.url));

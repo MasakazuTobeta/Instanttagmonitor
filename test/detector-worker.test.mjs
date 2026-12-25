@@ -20,6 +20,10 @@ function mockRuntime(prefix, log, detections) {
   module.cwrap = name => {
     const functions = {
       [`${prefix}_init`]: () => 1,
+      [`${prefix}_set_focal_px`]: focal => {
+        log.push([prefix, 'focal', focal]);
+        return 1;
+      },
       [`${prefix}_set_detector_options`]: decimation => log.push([prefix, 'decimation', decimation]),
       [`${prefix}_set_detector_families`]: mask => log.push([prefix, 'families', mask]),
       [`${prefix}_set_families`]: mask => {
@@ -67,7 +71,7 @@ function createWorker({
   };
   function importScripts(url) {
     scriptLoads.push(new URL(url).pathname);
-    if (url.endsWith('/square_tag_wasm.js')) {
+    if (new URL(url).pathname.endsWith('/square_tag_wasm.js')) {
       agent.SquareTagWasm = async () => {
         await delaySquareTag;
         return mockRuntime('st', log, squareDetections);
@@ -204,4 +208,45 @@ test('short AprilTag codes require an exact match when multiple families are sel
   // Supply only the configured family's native results in single-family mode.
   const single = createWorker({ aprilDetections: [detection('tag16h5', 5, 0, 1)] });
   assert.deepEqual((await single.detect(1, ['tag16h5'])).detections.map(({ id }) => id), [0]);
+});
+
+test('TriOrb 512 uses camera intrinsics and scales each marker by its printed side', async () => {
+  const markers = [16, 256, 511, 0].map((id, index) => ({
+    ...detection('TriOrb512', index * 5, id),
+    translation: [-1, 2, 2], poseErrorPx: 0.12, refined: true,
+  }));
+  const worker = createWorker({
+    squareDetections: [...markers, detection('DICT_4X4_1000', 10, 513)],
+    aprilDetections: [],
+  });
+  const triorb = { useSheetSizes: true, sideMm: 80, fovDeg: 90 };
+  const response = await worker.detect(1, 'all', {
+    settings: { families: 'all', triorb },
+    width: 2, height: 4, grayscale: new Uint8Array(8).buffer,
+  });
+  assert.deepEqual(response.detections.map(d => d.position.sideMm), [120, 64, 48, 80]);
+  assert.equal(response.detections[2].tagType, 'TriOrb');
+  assert.deepEqual(response.detections[2].position, {
+    xMm: -48, yMm: 96, zMm: 96, distanceMm: 144, sideMm: 48, refined: true, poseErrorPx: 0.12,
+  });
+  assert.ok(Math.abs(worker.log.find(row => row[1] === 'focal')[2] - 2) < 1e-9);
+  const only = await worker.detect(2, ['TriOrb512'], {
+    settings: { families: ['TriOrb512'], triorb: { ...triorb, useSheetSizes: false, sideMm: 100 } },
+  });
+  assert.equal(only.detections[0].position.zMm, 200);
+  assert.deepEqual(worker.log.filter(row => row[1] === 'families').at(-1), ['st', 'families', 1 << 23]);
+});
+
+test('TriOrb keeps its ID without a usable pose and loads only the square runtime', async () => {
+  const worker = createWorker({
+    squareDetections: [
+      detection('TriOrb512', 5, 0),
+      { ...detection('TriOrb512', 15, 1), translation: [1, 1, -1], poseErrorPx: 0 },
+    ],
+  });
+  const response = await worker.detect(1, ['TriOrb512'], {
+    settings: { families: ['TriOrb512'], triorb: { sideMm: 80, fovDeg: 65 } },
+  });
+  assert.deepEqual(response.detections.map(d => [d.id, d.position]), [[0, undefined], [1, undefined]]);
+  assert.deepEqual(worker.scriptLoads, ['/Instanttagmonitor/vendor/squaretag/square_tag_wasm.js']);
 });

@@ -1,4 +1,4 @@
-export type TagType = 'AprilTag' | 'AprilTag2' | 'AprilTag3' | 'ArUco';
+export type TagType = 'AprilTag' | 'AprilTag2' | 'AprilTag3' | 'ArUco' | 'TriOrb';
 export type CameraStatus = 'requesting' | 'ready' | 'error' | 'unsupported';
 export type DetectionCorner = [number, number];
 export type PerformanceProfile = 'battery' | 'balanced' | 'precision' | 'full';
@@ -16,7 +16,7 @@ export const ARUCO_FAMILIES = [
   'DICT_7X7_50', 'DICT_7X7_100', 'DICT_7X7_250', 'DICT_7X7_1000',
 ] as const;
 
-export const REALTIME_DETECTOR_FAMILIES = [...APRILTAG_FAMILIES, ...ARUCO_FAMILIES] as const;
+export const REALTIME_DETECTOR_FAMILIES = [...APRILTAG_FAMILIES, ...ARUCO_FAMILIES, 'TriOrb512'] as const;
 export type RealtimeDetectorFamily = (typeof REALTIME_DETECTOR_FAMILIES)[number];
 export const REALTIME_DETECTOR_FAMILY_MASKS = Object.fromEntries(
   REALTIME_DETECTOR_FAMILIES.map((family, index) => [family, 1 << index]),
@@ -26,11 +26,28 @@ export const REALTIME_DETECTOR_ALL_FAMILY_MASK = REALTIME_DETECTOR_FAMILIES.redu
   (mask, family) => mask | REALTIME_DETECTOR_FAMILY_MASKS[family], 0,
 );
 
+export interface TriOrbSettings {
+  useSheetSizes: boolean;
+  sideMm: number;
+  fovDeg: number;
+}
+
+export interface TriOrbPosition {
+  sideMm: number;
+  xMm: number;
+  yMm: number;
+  zMm: number;
+  distanceMm: number;
+  refined: boolean;
+  poseErrorPx: number;
+}
+
 export interface DetectionResult {
   id: number;
   corners: [DetectionCorner, DetectionCorner, DetectionCorner, DetectionCorner];
   tagType?: TagType;
   family?: string;
+  position?: TriOrbPosition;
 }
 
 export const TAG_FAMILIES: Record<TagType, string[]> = {
@@ -45,6 +62,7 @@ export const TAG_FAMILIES: Record<TagType, string[]> = {
   ],
   AprilTag2: ['tag36h11', 'tag25h9', 'tag16h5'],
   AprilTag3: ['tag36h11', 'tag25h9', 'tag16h5'],
+  TriOrb: ['TriOrb512'],
   ArUco: [
     'DICT_4X4_50',
     'DICT_4X4_100',
@@ -107,6 +125,7 @@ export const PERFORMANCE_PROFILES: Record<PerformanceProfile, PerformanceProfile
 export interface DetectionSettings {
   families: RealtimeDetectorFamily[] | 'all';
   performanceProfile: PerformanceProfile;
+  triorb: TriOrbSettings;
 }
 
 export function getRealtimeDetectorFamilies(settings: DetectionSettings): RealtimeDetectorFamily[] {

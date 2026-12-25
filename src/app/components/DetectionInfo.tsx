@@ -1,3 +1,4 @@
+import { TriOrbPosition, primaryTriOrb } from './TriOrbPosition';
 import {
   CameraStatus,
   DetectionResult,
@@ -32,6 +33,14 @@ export function DetectionInfo({
   settings,
 }: DetectionInfoProps) {
   const performanceProfile = PERFORMANCE_PROFILES[settings.performanceProfile];
+  const triorb = primaryTriOrb(detections);
+  if (triorb) {
+    return (
+      <div className="pointer-events-none absolute left-4 top-[calc(env(safe-area-inset-top)+1rem)] z-10 w-64 max-w-[calc(100vw-96px)] rounded-2xl border border-amber-300/30 bg-neutral-950/80 px-4 py-3 backdrop-blur-md">
+        <TriOrbPosition detection={triorb} />
+      </div>
+    );
+  }
   const currentDetection = detections[0];
   const stateLabel = isDetecting ? 'LIVE' : 'STANDBY';
 
@@ -85,7 +94,7 @@ export function DetectionInfo({
           </div>
         )}
 
-        {!currentDetection && detectorBackend !== 'wasm' && (
+        {isDetecting && !currentDetection && detectorBackend !== 'wasm' && (
           <p className="mt-3 text-xs leading-5 text-white/[0.58]">
             WASM 検出器を利用できませんでした。ページを再読み込みして、もう一度スキャンを試してください。
           </p>

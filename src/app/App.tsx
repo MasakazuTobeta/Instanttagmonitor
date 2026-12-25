@@ -12,6 +12,8 @@ import {
   PerformanceProfile,
 } from './types/detection';
 
+const DEFAULT_FOV_DEG = 65;
+
 export default function App() {
   const installPrompt = useInstallPrompt();
   const [isDetecting, setIsDetecting] = useState(false);
@@ -22,8 +24,11 @@ export default function App() {
   const [settings, setSettings] = useState<DetectionSettings>({
     families: 'all',
     performanceProfile: 'balanced',
+    triorb: { useSheetSizes: true, sideMm: 80, fovDeg: DEFAULT_FOV_DEG },
   });
 
+  // Camera profiles can have different sensor crops even on the same phone.
+  const profileFov = useRef(new Map<PerformanceProfile, number>());
   const normalProfile = useRef<Exclude<PerformanceProfile, 'full'>>('balanced');
 
   const handleToggleDetection = () => {
@@ -43,12 +48,19 @@ export default function App() {
     if (newSettings.performanceProfile !== 'full') {
       normalProfile.current = newSettings.performanceProfile;
     }
-    setSettings(newSettings);
+    const { performanceProfile, triorb } = newSettings;
+    if (performanceProfile === settings.performanceProfile) {
+      profileFov.current.set(performanceProfile, triorb.fovDeg);
+      setSettings(newSettings);
+      return;
+    }
+    const fovDeg = profileFov.current.get(performanceProfile) ?? DEFAULT_FOV_DEG;
+    setSettings({ ...newSettings, triorb: { ...triorb, fovDeg } });
   };
 
   const handleToggleFullSpeed = () => {
     const enabled = settings.performanceProfile !== 'full';
-    setSettings({ ...settings, performanceProfile: enabled ? 'full' : normalProfile.current });
+    handleSettingsChange({ ...settings, performanceProfile: enabled ? 'full' : normalProfile.current });
     if (enabled) setIsDetecting(true);
   };
 
@@ -79,6 +91,7 @@ export default function App() {
           settings={settings}
         />
         <SettingsPanel
+          detections={detections}
           settings={settings}
           onSettingsChange={handleSettingsChange}
           installState={installPrompt}
