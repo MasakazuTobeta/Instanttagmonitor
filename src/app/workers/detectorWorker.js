@@ -155,9 +155,13 @@ function sameQuadrilateral(first, second, tolerance = 0.05) {
     corners.map((point, index) => squaredDistance(point, corners[(index + 1) % 4])),
   ));
   const toleranceSquared = tolerance ** 2 * shortestSideSquared;
-  return [0, 1, 2, 3].some(rotation => first.every((point, index) =>
-    squaredDistance(point, second[(index + rotation) % 4]) <= toleranceSquared,
-  ));
+  // Detectors can start at different corners and trace the same border in opposite directions.
+  const matches = (start, step) => first.every((point, index) =>
+    squaredDistance(point, second[(start + step * index + 4) % 4]) <= toleranceSquared,
+  );
+  return second.some((corner, start) =>
+    squaredDistance(first[0], corner) <= toleranceSquared && (matches(start, 1) || matches(start, -1)),
+  );
 }
 
 function removeDictionaryAliases(detections) {
