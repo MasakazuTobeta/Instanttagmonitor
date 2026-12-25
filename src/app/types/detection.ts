@@ -118,8 +118,8 @@ export const PERFORMANCE_PROFILES: Record<PerformanceProfile, PerformanceProfile
     frameSkip: 3,
   },
   full: {
-    label: '速度優先',
-    description: '高解像度の映像を維持し、検出速度に合わせて探索解像度を自動調整',
+    label: '高解像度',
+    description: '映像・録画は高解像度、検出は負荷に応じて自動調整',
     width: 16384,
     height: 16384,
     frameSkip: 1,
