@@ -26,9 +26,16 @@ export const REALTIME_DETECTOR_ALL_FAMILY_MASK = REALTIME_DETECTOR_FAMILIES.redu
   (mask, family) => mask | REALTIME_DETECTOR_FAMILY_MASKS[family], 0,
 );
 
+export interface CameraSource {
+  key: string;
+  width: number;
+  height: number;
+}
+
 export interface TriOrbSettings {
-  useSheetSizes: boolean;
-  sideMm: number;
+  calibrating?: boolean;
+  sizesMm: Record<number, number>;
+  sideMm: number | null;
   fovDeg: number;
 }
 
@@ -48,6 +55,7 @@ export interface DetectionResult {
   tagType?: TagType;
   family?: string;
   position?: TriOrbPosition;
+  needsSize?: boolean;
 }
 
 export const TAG_FAMILIES: Record<TagType, string[]> = {

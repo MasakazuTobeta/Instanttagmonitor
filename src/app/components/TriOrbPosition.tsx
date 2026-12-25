@@ -11,7 +11,7 @@ export function TriOrbPosition({ detection, details = false }: {
 }) {
   const { position } = detection;
   if (!position) {
-    return <p className="text-xs text-amber-100">TriOrb 512 · ID {detection.id} · 測位待ち</p>;
+    return <p className="text-xs text-amber-100">TriOrb 512 · ID {detection.id} · {detection.needsSize ? '寸法未登録' : '測位待ち'}</p>;
   }
   const { xMm, yMm, zMm, distanceMm, sideMm, refined, poseErrorPx } = position;
   return (
