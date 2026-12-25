@@ -28,13 +28,17 @@ self.addEventListener('fetch', event => {
     return;
   }
 
-  if (event.request.mode === 'navigate') {
+  // Pages and print sheets keep stable URLs across releases. Revalidate the
+  // HTTP cache too, since replacing the service worker does not clear it.
+  if (event.request.mode === 'navigate' || requestUrl.pathname.endsWith('.pdf')) {
     event.respondWith(
       (async () => {
         try {
-          const networkResponse = await fetch(event.request);
-          const cache = await caches.open(CACHE_NAME);
-          await cache.put(event.request, networkResponse.clone());
+          const networkResponse = await fetch(event.request, { cache: 'no-cache' });
+          if (networkResponse.status === 200) {
+            const cache = await caches.open(CACHE_NAME);
+            await cache.put(event.request, networkResponse.clone());
+          }
           return networkResponse;
         } catch (error) {
           const cachedResponse = await caches.match(event.request);
