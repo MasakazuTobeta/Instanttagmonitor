@@ -2,15 +2,17 @@
 
 スマートフォンのカメラ映像からAprilTag、ArUco、TriOrb 512を検出するReactアプリです。Web Worker内のWASMで検出し、IDと四隅を映像に重ねます。枠線はAprilTagが緑、ArUcoが青、TriOrb 512が黄色です。
 
-tag36h11には[ArUco3-CUDA](https://github.com/MasakazuTobeta/ArUco3-CUDA)のCPU動画検出器、ArUcoには同リポジトリのCPU検出器を使用します。組み込み版は `901fca55090feaea5378b10c67c3a008863258fc` に固定しています。
+TriOrb 512 Arcとtag36h11には[ArUco3-CUDA](https://github.com/MasakazuTobeta/ArUco3-CUDA)のCPU動画検出器、ArUcoには同リポジトリのCPU検出器を使用します。組み込み版は `6043abd0b20f15e8af92ff8de050772e534a97f1` に固定しています。
 
 対応するfamilyは次のとおりです。
 
-- TriOrb 512（ID 0〜511）
+- TriOrb 512 Arc（ID 0〜511）
 - AprilTagの `tag36h11`、`tag25h9`、`tag16h5`、`tagCircle21h7`、`tagCircle49h12`、`tagStandard41h12`、`tagStandard52h13`
 - ArUcoの `DICT_4X4_*`、`DICT_5X5_*`、`DICT_6X6_*`、`DICT_7X7_*`。辞書サイズは50、100、250、1000
 
 tag36h11以外のAprilTag familyにはAprilRoboticsのWASMを使用します。設定画面でfamilyを複数選択でき、ALLは全対応familyを検出します。同じ模様が複数のArUco辞書に含まれる場合は、選択中の最小辞書名で一度だけ表示します。複数の辞書を選ぶと、短い符号の `tag16h5` と `tagCircle21h7` はビットが完全に一致した場合に表示します。同じ四隅からマス数の異なる正方形タグを検出した場合は、マス数の多い方を優先します。
+
+TriOrb 512 Arcは2px間隔で四角形を探し、復号に失敗した候補は元画像のセル中心で再確認します。動画では前フレームを使って探索範囲を絞り、12フレームごとに全画面を再探索します。
 
 小さく映るArUcoを検出できるよう、探索時の画像の縮小を抑えています。マス数と訂正可能なビット数が同じArUco辞書はまとめて探索します。
 

@@ -163,6 +163,16 @@ async function verify(module) {
   verifyFrame({ ...triOrbMarker, bitErrors: 1 });
   assert.equal(detectFrame([{ ...triOrbMarker, bitErrors: 2 }]).length, 0);
 
+  for (let frame = 0; frame < 14; frame++) {
+    verifyFrame({ ...triOrbMarker, left: 192 + frame * 4, cellPixels: 9, id: frame < 7 ? 16 : 511 });
+  }
+  verifyFrame();
+  reset();
+  verifyFrame({ ...triOrbMarker, id: 0, cellPixels: 3 });
+  for (const family of [...arucoFamilies, 'tag36h11']) {
+    assert.deepEqual(detectFrame([{ family, left: 128, top: 144 }]), [], `unexpected TriOrb match for ${family}`);
+  }
+
   const aprilTag = { family: 'tag36h11', left: 96, top: 150 };
   const aruco = { family: 'DICT_4X4_1000', left: 320, top: 160 };
   assert.equal(setFamilies(masks[aprilTag.family] | masks[aruco.family]), 1);

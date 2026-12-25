@@ -1,46 +1,28 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "triorb_detector.hpp"
+#include "triorb.hpp"
 
 #include <algorithm>
 #include <cmath>
-#include <iterator>
 #include <utility>
 #include <opencv2/calib3d.hpp>
 #include <opencv2/imgproc.hpp>
-#include <opencv2/objdetect/aruco_detector.hpp>
 
 namespace triorb {
 namespace {
 using Points = std::vector<cv::Point2f>;
-constexpr const char* codes[] = {
-#include "triorb512.inc"
-};
-static_assert(std::size(codes) == 512);
 const Points boundary{{0, 0}, {8, 0}, {8, 8}, {0, 8}};
-
-cv::aruco::ArucoDetector make_detector() {
-    cv::Mat dictionary;
-    for (const auto code : codes) {
-        cv::Mat bits(6, 6, CV_8U);
-        for (int i = 0; i < 36; ++i)
-            bits.data[i] = code[i] - '0';
-        dictionary.push_back(cv::aruco::Dictionary::getByteListFromBits(bits));
-    }
-    cv::aruco::DetectorParameters params;
-    params.cornerRefinementMethod = cv::aruco::CORNER_REFINE_SUBPIX;
-    params.errorCorrectionRate = 1.0;
-    return cv::aruco::ArucoDetector(cv::aruco::Dictionary(dictionary, 6, 1), params);
-}
 
 // An alternating 2x2 block has a measurable junction at its center. Include
 // the one-cell black border when expressing its position in the 8x8 grid.
 Points junctions(int id) {
-    const auto code = codes[id];
+    const auto code = aruco3cuda::triorb::kCodes.at(id);
+    const auto bit = [code](int i) { return (code >> i) & 1U; };
     Points points;
     for (int y = 0; y < 5; ++y) {
         for (int x = 0; x < 5; ++x) {
             const int i = y * 6 + x;
-            if (code[i] == code[i + 7] && code[i + 1] == code[i + 6] && code[i] != code[i + 1])
+            if (bit(i) == bit(i + 7) && bit(i + 1) == bit(i + 6) && bit(i) != bit(i + 1))
                 points.emplace_back(x + 2, y + 2);
         }
     }
@@ -117,14 +99,11 @@ std::optional<Pose> locate(Points corners, cv::Size size, double focal_px) {
 }
 }  // namespace
 
-std::vector<Detection> detect(const cv::Mat& gray, double focal_px) {
-    static auto detector = make_detector();
-    std::vector<Points> quads;
-    std::vector<int> ids;
-    detector.detectMarkers(gray, quads, ids);
+std::vector<Detection> locate_tags(const cv::Mat& gray, double focal_px,
+                                   aruco3cuda::cpu::CpuResult tags) {
     std::vector<Detection> results;
-    for (std::size_t i = 0; i < ids.size(); ++i) {
-        Detection tag{ids[i], std::move(quads[i]), false, {}};
+    for (std::size_t i = 0; i < tags.ids_.size(); ++i) {
+        Detection tag{tags.ids_[i], std::move(tags.corners_[i]), false, {}};
         try {
             tag.refined = refine(gray, tag.id, tag.corners);
             if (focal_px > 0)
