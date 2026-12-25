@@ -14,13 +14,14 @@ import {
 } from '../types/detection';
 
 interface SettingsPanelProps {
+  onStartCalibration?: () => void;
   detections: DetectionResult[];
   settings: DetectionSettings;
   onSettingsChange: (settings: DetectionSettings) => void;
   installState: InstallPromptState;
 }
 
-export function SettingsPanel({ detections, settings, onSettingsChange, installState }: SettingsPanelProps) {
+export function SettingsPanel({ onStartCalibration, detections, settings, onSettingsChange, installState }: SettingsPanelProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [showInstallGuide, setShowInstallGuide] = useState(false);
   const selectedFamilies = getRealtimeDetectorFamilies(settings);
@@ -121,7 +122,13 @@ export function SettingsPanel({ detections, settings, onSettingsChange, installS
             </div>
 
             <div className="min-h-0 space-y-6 overflow-y-auto p-4">
-              <TriOrbSettings key={settings.performanceProfile} settings={settings} detections={detections} onChange={onSettingsChange} />
+              <TriOrbSettings
+                key={settings.performanceProfile}
+                onStartCalibration={onStartCalibration}
+                settings={settings}
+                detections={detections}
+                onChange={onSettingsChange}
+              />
 
               <div className="space-y-2">
                 <label className="block text-sm font-bold text-white">検出 family</label>

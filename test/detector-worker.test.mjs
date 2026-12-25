@@ -219,7 +219,7 @@ test('TriOrb 512 uses camera intrinsics and scales each marker by its printed si
     squareDetections: [...markers, detection('DICT_4X4_1000', 10, 513)],
     aprilDetections: [],
   });
-  const triorb = { useSheetSizes: true, sideMm: 80, fovDeg: 90 };
+  const triorb = { sizesMm: { 16: 120, 256: 64, 511: 48 }, sideMm: 80, fovDeg: 90 };
   const response = await worker.detect(1, 'all', {
     settings: { families: 'all', triorb },
     width: 2, height: 4, grayscale: new Uint8Array(8).buffer,
@@ -231,7 +231,7 @@ test('TriOrb 512 uses camera intrinsics and scales each marker by its printed si
   });
   assert.ok(Math.abs(worker.log.find(row => row[1] === 'focal')[2] - 2) < 1e-9);
   const only = await worker.detect(2, ['TriOrb512'], {
-    settings: { families: ['TriOrb512'], triorb: { ...triorb, useSheetSizes: false, sideMm: 100 } },
+    settings: { families: ['TriOrb512'], triorb: { ...triorb, sizesMm: {}, sideMm: 100 } },
   });
   assert.equal(only.detections[0].position.zMm, 200);
   assert.deepEqual(worker.log.filter(row => row[1] === 'families').at(-1), ['st', 'families', 1 << 23]);
@@ -249,4 +249,19 @@ test('TriOrb keeps its ID without a usable pose and loads only the square runtim
   });
   assert.deepEqual(response.detections.map(d => [d.id, d.position]), [[0, undefined], [1, undefined]]);
   assert.deepEqual(worker.scriptLoads, ['/Instanttagmonitor/vendor/squaretag/square_tag_wasm.js']);
+});
+
+test('registered sizes override common size and missing sizes keep only the tag', async () => {
+  const tags = [0, 320, 511].map((id, i) => ({
+    ...detection('TriOrb512', i * 20, id), translation: [0, 0, 5], poseErrorPx: 0.1,
+  }));
+  const worker = createWorker({ squareDetections: tags });
+  const triorb = { sizesMm: {0: 42, 511: 56}, sideMm: null, fovDeg: 70 };
+  const settings = { families: ['TriOrb512'], triorb };
+  const results = await worker.detect(1, null, { settings });
+  assert.deepEqual(results.detections.map(d => d.position?.zMm), [210, undefined, 280]);
+  assert.deepEqual(results.detections.map(d => d.needsSize), [false, true, false]);
+  triorb.calibrating = true;
+  await worker.detect(2, null, { settings });
+  assert.deepEqual(worker.log.filter(row => row[1] === 'focal').at(-1), ['st', 'focal', 0]);
 });

@@ -1,6 +1,7 @@
 import { RecordingControl } from './RecordingControl';
 import { useEffect, useRef, useState } from 'react';
 import {
+  CameraSource,
   CameraStatus,
   DetectionResult,
   DetectionSettings,
@@ -15,6 +16,7 @@ import {
 interface CameraViewProps {
   isDetecting: boolean;
   settings: DetectionSettings;
+  onSourceChange: (source: CameraSource) => void;
   onDetectionUpdate: (results: DetectionResult[], backend: DetectorBackend) => void;
   onCameraStateChange: (status: CameraStatus, message?: string) => void;
 }
@@ -25,6 +27,7 @@ export function CameraView({
   isDetecting,
   settings,
   onDetectionUpdate,
+  onSourceChange,
   onCameraStateChange,
 }: CameraViewProps) {
   const performanceConfig = PERFORMANCE_PROFILES[settings.performanceProfile];
@@ -118,6 +121,22 @@ export function CameraView({
     }, 1000);
     return () => window.clearInterval(timer);
   }, [fullSpeed, isDetecting, cameraStatus, settings]);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    const track = streamRef.current?.getVideoTracks()[0];
+    if (cameraStatus !== 'ready' || !video || !track) return;
+    const reportSource = () => {
+      const { videoWidth: width, videoHeight: height } = video;
+      if (!width || !height || track.readyState !== 'live') return;
+      const camera = track.getSettings();
+      const key = JSON.stringify([camera.deviceId || track.label, settings.performanceProfile, width, height]);
+      onSourceChange({ key, width, height });
+    };
+    reportSource();
+    video.addEventListener('resize', reportSource);
+    return () => video.removeEventListener('resize', reportSource);
+  }, [cameraStatus, settings.performanceProfile, onSourceChange]);
 
   const updateCameraState = (status: CameraStatus, message?: string) => {
     setCameraStatus(status);

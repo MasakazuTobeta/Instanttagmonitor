@@ -80,7 +80,9 @@ function loadSquareTag() {
   return squareTagPromise;
 }
 
-const SHEET_SIDES_MM = new Map([[16, 120], [256, 64], [511, 48]]);
+function markerSize(id, settings) {
+  return settings?.sizesMm?.[id] ?? settings?.sideMm;
+}
 
 function triOrbPosition(detection, settings) {
   const { translation, refined, poseErrorPx } = detection;
@@ -88,15 +90,14 @@ function triOrbPosition(detection, settings) {
       !translation.every(Number.isFinite) || translation[2] <= 0 ||
       !Number.isFinite(poseErrorPx) || poseErrorPx < 0) return undefined;
 
-  const sheetSide = settings?.useSheetSizes ? SHEET_SIDES_MM.get(detection.id) : undefined;
-  const sideMm = sheetSide ?? settings?.sideMm;
+  const sideMm = markerSize(detection.id, settings);
   if (!Number.isFinite(sideMm) || sideMm <= 0) return undefined;
   const [xMm, yMm, zMm] = translation.map(value => value * sideMm);
   return { xMm, yMm, zMm, distanceMm: Math.hypot(xMm, yMm, zMm), sideMm, refined, poseErrorPx };
 }
 
 function configureFocalLength(detector, job) {
-  const angle = job.settings.triorb?.fovDeg;
+  const angle = job.settings.triorb?.calibrating ? 0 : job.settings.triorb?.fovDeg;
   const focalPx = Number.isFinite(angle) && angle > 0 && angle < 180
     ? Math.max(job.width, job.height) / (2 * Math.tan(angle * Math.PI / 360))
     : 0;
@@ -131,6 +132,7 @@ function readDetections(detector, job, requireExactShortCodes = false) {
       id: detection.id,
       tagType: detection.family === 'TriOrb512' ? 'TriOrb'
         : detection.family.startsWith('DICT_') ? 'ArUco' : 'AprilTag',
+      needsSize: detection.family === 'TriOrb512' && !markerSize(detection.id, job.settings.triorb),
       position: detection.family === 'TriOrb512' ? triOrbPosition(detection, job.settings.triorb) : undefined,
       family: detection.family,
       corners: detection.corners.map(corner => [corner.x, corner.y]),

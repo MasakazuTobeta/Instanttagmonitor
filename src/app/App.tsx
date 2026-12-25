@@ -1,10 +1,13 @@
-import { useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { CameraCalibration } from './components/CameraCalibration';
+import { createPreferences } from './lib/triOrbPreferences';
 import { CameraView } from './components/CameraView';
 import { DetectionInfo } from './components/DetectionInfo';
 import { ControlPanel } from './components/ControlPanel';
 import { SettingsPanel } from './components/SettingsPanel';
 import { useInstallPrompt } from './lib/useInstallPrompt';
 import {
+  CameraSource,
   CameraStatus,
   DetectionResult,
   DetectionSettings,
@@ -21,14 +24,47 @@ export default function App() {
   const [detectorBackend, setDetectorBackend] = useState<DetectorBackend>('unavailable');
   const [cameraStatus, setCameraStatus] = useState<CameraStatus>('requesting');
   const [cameraMessage, setCameraMessage] = useState<string | undefined>();
-  const [settings, setSettings] = useState<DetectionSettings>({
+  const [preferences] = useState(createPreferences);
+  const [source, setSource] = useState<CameraSource | null>(null);
+  const [calibrating, setCalibrating] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [settings, setSettings] = useState<DetectionSettings>(() => ({
     families: 'all',
     performanceProfile: 'balanced',
-    triorb: { useSheetSizes: true, sideMm: 80, fovDeg: DEFAULT_FOV_DEG },
-  });
+    triorb: { ...preferences.sizes(), fovDeg: DEFAULT_FOV_DEG },
+  }));
+  const cameraSettings = useMemo<DetectionSettings>(() => calibrating
+    ? { ...settings, families: ['TriOrb512'], triorb: { ...settings.triorb, calibrating: true } }
+    : settings, [settings, calibrating]);
 
-  // Camera profiles can have different sensor crops even on the same phone.
-  const profileFov = useRef(new Map<PerformanceProfile, number>());
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(''), 5000);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
+
+  const reportSource = useCallback((next: CameraSource) => {
+    setSource(next);
+    const fovDeg = preferences.fov(next.key) ?? DEFAULT_FOV_DEG;
+    setSettings(prev => ({ ...prev, triorb: { ...prev.triorb, fovDeg } }));
+    setDetections([]);
+  }, [preferences]);
+
+  const completeCalibration = useCallback((angle: number) => {
+    if (!source) return;
+    const fovDeg = Number(angle.toFixed(2));
+    const persisted = preferences.saveFov(source.key, fovDeg);
+    setSettings(prev => ({
+      ...prev,
+      families: prev.families === 'all' || prev.families.includes('TriOrb512')
+        ? prev.families : [...prev.families, 'TriOrb512'],
+      triorb: { ...prev.triorb, fovDeg },
+    }));
+    setCalibrating(false);
+    setIsDetecting(true);
+    setNotice(`校正完了 ・ 画角 ${fovDeg}°${persisted ? '' : '（今回のみ）'}`);
+  }, [preferences, source]);
+
   const normalProfile = useRef<Exclude<PerformanceProfile, 'full'>>('balanced');
 
   const handleToggleDetection = () => {
@@ -48,14 +84,14 @@ export default function App() {
     if (newSettings.performanceProfile !== 'full') {
       normalProfile.current = newSettings.performanceProfile;
     }
-    const { performanceProfile, triorb } = newSettings;
-    if (performanceProfile === settings.performanceProfile) {
-      profileFov.current.set(performanceProfile, triorb.fovDeg);
-      setSettings(newSettings);
-      return;
+    const { triorb } = newSettings;
+    if (triorb.sizesMm !== settings.triorb.sizesMm || triorb.sideMm !== settings.triorb.sideMm) {
+      if (!preferences.saveSizes(triorb)) setNotice('寸法は今回のセッションでのみ有効です');
     }
-    const fovDeg = profileFov.current.get(performanceProfile) ?? DEFAULT_FOV_DEG;
-    setSettings({ ...newSettings, triorb: { ...triorb, fovDeg } });
+    if (source && triorb.fovDeg !== settings.triorb.fovDeg) {
+      if (!preferences.saveFov(source.key, triorb.fovDeg)) setNotice('画角は今回のセッションでのみ有効です');
+    }
+    setSettings(newSettings);
   };
 
   const handleToggleFullSpeed = () => {
@@ -68,6 +104,11 @@ export default function App() {
     setCameraStatus(status);
     setCameraMessage(message);
 
+    if (status !== 'ready') {
+      setSource(null);
+      setCalibrating(false);
+      setNotice('');
+    }
     if (status === 'error' || status === 'unsupported') {
       setIsDetecting(false);
     }
@@ -77,34 +118,52 @@ export default function App() {
     <div className="size-full overflow-hidden bg-neutral-950">
       <div className="relative h-full w-full">
         <CameraView
-          isDetecting={isDetecting}
-          settings={settings}
+          isDetecting={isDetecting || calibrating}
+          settings={cameraSettings}
+          onSourceChange={reportSource}
           onDetectionUpdate={handleDetectionUpdate}
           onCameraStateChange={handleCameraStateChange}
         />
-        <DetectionInfo
-          detections={detections}
-          isDetecting={isDetecting}
-          cameraStatus={cameraStatus}
-          cameraMessage={cameraMessage}
-          detectorBackend={detectorBackend}
-          settings={settings}
-        />
-        <SettingsPanel
-          detections={detections}
-          settings={settings}
-          onSettingsChange={handleSettingsChange}
-          installState={installPrompt}
-        />
-        <ControlPanel
-          isDetecting={isDetecting}
-          cameraStatus={cameraStatus}
-          detections={detections}
-          detectorBackend={detectorBackend}
-          settings={settings}
-          onToggleDetection={handleToggleDetection}
-          onToggleFullSpeed={handleToggleFullSpeed}
-        />
+        {calibrating && source ? (
+          <CameraCalibration key={source.key} source={source} detections={detections}
+            onComplete={completeCalibration} onCancel={() => setCalibrating(false)} />
+        ) : (
+          <>
+            <DetectionInfo
+              detections={detections}
+              isDetecting={isDetecting}
+              cameraStatus={cameraStatus}
+              cameraMessage={cameraMessage}
+              detectorBackend={detectorBackend}
+              settings={settings}
+            />
+            <SettingsPanel
+              onStartCalibration={source ? () => {
+                setNotice('');
+                setDetections([]);
+                setCalibrating(true);
+              } : undefined}
+              detections={detections}
+              settings={settings}
+              onSettingsChange={handleSettingsChange}
+              installState={installPrompt}
+            />
+            <ControlPanel
+              isDetecting={isDetecting}
+              cameraStatus={cameraStatus}
+              detections={detections}
+              detectorBackend={detectorBackend}
+              settings={settings}
+              onToggleDetection={handleToggleDetection}
+              onToggleFullSpeed={handleToggleFullSpeed}
+            />
+          </>
+        )}
+        {notice && (
+          <div role="status" className="pointer-events-none absolute inset-x-3 bottom-[calc(env(safe-area-inset-bottom)+11rem)] z-40 mx-auto w-fit rounded-xl bg-neutral-950/90 px-4 py-2 text-sm text-amber-200">
+            {notice}
+          </div>
+        )}
       </div>
     </div>
   );
