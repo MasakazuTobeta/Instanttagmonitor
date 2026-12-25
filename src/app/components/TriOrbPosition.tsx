@@ -1,3 +1,4 @@
+import { familyLabel } from '../lib/triOrbPreferences';
 import { DetectionResult } from '../types/detection';
 
 export function primaryTriOrb(detections: DetectionResult[]) {
@@ -11,13 +12,13 @@ export function TriOrbPosition({ detection, details = false }: {
 }) {
   const { position } = detection;
   if (!position) {
-    return <p className="text-xs text-amber-100">TriOrb 512 · ID {detection.id} · {detection.needsSize ? '寸法未登録' : '測位待ち'}</p>;
+    return <p className="text-xs text-amber-100">{familyLabel(detection.family)} · ID {detection.id} · {detection.needsSize ? '寸法未登録' : '測位待ち'}</p>;
   }
   const { xMm, yMm, zMm, distanceMm, sideMm, refined, poseErrorPx } = position;
   return (
     <div className="space-y-1.5 text-xs tabular-nums text-white">
       <div className="flex flex-wrap items-center justify-between gap-x-2">
-        <strong className="text-amber-300">TriOrb 512 · ID {detection.id}</strong>
+        <strong className="text-amber-300">{familyLabel(detection.family)} · ID {detection.id}</strong>
         <span className="text-white/75">一辺 {sideMm} mm</span>
       </div>
       <div className="flex items-baseline gap-2">

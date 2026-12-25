@@ -57,3 +57,13 @@ test('blocked storage keeps the estimate in session memory', t => {
   assert.equal(prefs.saveFov('camera', 61), false);
   assert.equal(prefs.fov('camera'), 61);
 });
+
+test('sizes are isolated by family and keep legacy 6x6 keys', t => {
+  fakeStorage(t);
+  const valid = { 16: 120, 'TriOrb_Arc_5x5:16': 50, 'TriOrb_Arc_7x7:16': 70, 'TriOrb_Arc_7x7:2047': 80 };
+  createPreferences().saveSizes({
+    sizesMm: { ...valid, 'TriOrb_Arc_5x5:256': 40, 'TriOrb_Arc_7x7:2048': 50, 'unknown:16': 30 },
+    sideMm: null,
+  });
+  assert.deepEqual(createPreferences().sizes().sizesMm, valid);
+});

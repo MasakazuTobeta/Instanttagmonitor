@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "triorb_detector.hpp"
-#include "triorb.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -11,18 +10,16 @@
 namespace triorb {
 namespace {
 using Points = std::vector<cv::Point2f>;
-const Points boundary{{0, 0}, {8, 0}, {8, 8}, {0, 8}};
 
 // An alternating 2x2 block has a measurable junction at its center. Include
-// the one-cell black border when expressing its position in the 8x8 grid.
-Points junctions(int id) {
-    const auto code = aruco3cuda::triorb::kCodes.at(id);
+// the one-cell black border when expressing its position in the full grid.
+Points junctions(int side, aruco3cuda::MarkerCode code) {
     const auto bit = [code](int i) { return (code >> i) & 1U; };
     Points points;
-    for (int y = 0; y < 5; ++y) {
-        for (int x = 0; x < 5; ++x) {
-            const int i = y * 6 + x;
-            if (bit(i) == bit(i + 7) && bit(i + 1) == bit(i + 6) && bit(i) != bit(i + 1))
+    for (int y = 0; y < side - 1; ++y) {
+        for (int x = 0; x < side - 1; ++x) {
+            const int i = y * side + x;
+            if (bit(i) == bit(i + side + 1) && bit(i + 1) == bit(i + side) && bit(i) != bit(i + 1))
                 points.emplace_back(x + 2, y + 2);
         }
     }
@@ -36,11 +33,15 @@ double shortest_edge(const Points& corners) {
     return shortest;
 }
 
-bool refine(const cv::Mat& gray, int id, Points& corners) {
-    const double pitch = shortest_edge(corners) / 8;
+bool refine(const cv::Mat& gray, const aruco3cuda::DictionaryTable& table, int id, Points& corners) {
+    const float side = table.marker_size_ + 2;
+    const double pitch = shortest_edge(corners) / side;
     if (pitch < 4)
         return false;
-    const auto grid = junctions(id);
+    const auto grid = junctions(table.marker_size_, table.codes_[4 * id]);
+    if (grid.size() < 4)
+        return false;
+    const Points boundary{{0, 0}, {side, 0}, {side, side}, {0, side}};
     Points predicted;
     cv::perspectiveTransform(grid, predicted, cv::getPerspectiveTransform(boundary, corners));
     Points observed = predicted;
@@ -100,12 +101,13 @@ std::optional<Pose> locate(Points corners, cv::Size size, double focal_px) {
 }  // namespace
 
 std::vector<Detection> locate_tags(const cv::Mat& gray, double focal_px,
+                                   const aruco3cuda::DictionaryTable& table,
                                    aruco3cuda::cpu::CpuResult tags) {
     std::vector<Detection> results;
     for (std::size_t i = 0; i < tags.ids_.size(); ++i) {
         Detection tag{tags.ids_[i], std::move(tags.corners_[i]), false, {}};
         try {
-            tag.refined = refine(gray, tag.id, tag.corners);
+            tag.refined = refine(gray, table, tag.id, tag.corners);
             if (focal_px > 0)
                 tag.pose = locate(tag.corners, gray.size(), focal_px);
         } catch (const cv::Exception&) {

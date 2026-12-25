@@ -301,3 +301,18 @@ test('registered sizes override common size and missing sizes keep only the tag'
   await worker.detect(2, null, { settings });
   assert.deepEqual(worker.log.filter(row => row[1] === 'focal').at(-1), ['st', 'focal', 0]);
 });
+
+test('Arc families sharing an ID use independent dimensions and mask bits', async () => {
+  const families = ['TriOrb512', 'TriOrb_Arc_5x5', 'TriOrb_Arc_7x7'];
+  const squareDetections = families.map((family, i) => ({
+    ...detection(family, i * 20, 16), translation: [0, 0, 5], poseErrorPx: 0.1,
+  }));
+  const worker = createWorker({ squareDetections });
+  const triorb = { sizesMm: {16: 42, 'TriOrb_Arc_7x7:16': 70}, sideMm: null, fovDeg: 70 };
+  const reply = await worker.detect(1, families, { settings: { families, triorb } });
+  assert.deepEqual(reply.detections.map(d => d.position?.zMm), [210, undefined, 350]);
+  assert.deepEqual(reply.detections.map(d => d.needsSize), [false, true, false]);
+  assert.deepEqual(worker.log.find(row => row[1] === 'families'), ['st', 'families', 7 << 23]);
+  await worker.detect(2, ['TriOrb_Arc_6x6']);
+  assert.deepEqual(worker.log.filter(row => row[1] === 'families').at(-1), ['st', 'families', 1 << 23]);
+});

@@ -6,13 +6,21 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const { samples } = JSON.parse(readFileSync(new URL('../test/square-tag-samples.json', import.meta.url)));
-const triOrb = JSON.parse(readFileSync(new URL('../src/native/triorb512.json', import.meta.url)));
-assert.equal(triOrb.length, 512);
-samples.TriOrb512 = [511, 6, BigInt(`0b${triOrb[511]}`).toString(16)];
+const arcCodes = {};
 const arucoFamilies = Object.keys(samples).filter(family => family.startsWith('DICT_'));
 const masks = Object.fromEntries(arucoFamilies.map((family, index) => [family, 1 << (7 + index)]));
 masks.tag36h11 = 1;
-masks.TriOrb512 = 1 << 23;
+for (const [family, file, side, count, bit] of [
+  ['TriOrb512', 'triorb512', 6, 512, 23],
+  ['TriOrb_Arc_5x5', 'triorb5', 5, 256, 24],
+  ['TriOrb_Arc_7x7', 'triorb7', 7, 2048, 25],
+]) {
+  const codes = JSON.parse(readFileSync(new URL(`../src/native/${file}.json`, import.meta.url)));
+  assert.equal(codes.length, count);
+  arcCodes[family] = codes;
+  samples[family] = [count - 1, side, BigInt(`0b${codes.at(-1)}`).toString(16)];
+  masks[family] = 1 << bit;
+}
 
 const width = 640;
 const height = 480;
@@ -27,8 +35,8 @@ function makeFrame(...markers) {
   for (const { family, left, top, rotate = false, cellPixels = 16, bitErrors = 0, id } of markers) {
     const [, side, hex] = samples[family];
     const gridSide = side + 2;
-    let pattern = family === 'TriOrb512' && id !== undefined
-      ? BigInt(`0b${triOrb[id]}`)
+    let pattern = arcCodes[family] && id !== undefined
+      ? BigInt(`0b${arcCodes[family][id]}`)
       : BigInt(`0x${hex}`);
     for (let i = 0; i < bitErrors; i++) pattern ^= 1n << BigInt(i * (side + 1));
     for (let y = 0; y < gridSide; y++) {
@@ -141,21 +149,32 @@ async function verify(module) {
   // Exercise near-frontoparallel poses, including the IPPE half-turn singularity.
   assert.equal(setFocal(600), 1);
   const smallSide = 160;
-  const buffer = setImage(smallSide, smallSide, stride);
-  assert.ok(buffer > 0);
-  for (let id = 0; id < triOrb.length; id++) {
-    for (let rotate = 0; rotate < 4; rotate++) {
-      const marker = { family: 'TriOrb512', id, rotate, left: 32, top: 32, cellPixels: 12 };
-      module.HEAPU8.set(makeFrame(marker).subarray(0, smallSide * stride), buffer);
-      const results = readDetections();
-      assert.equal(results.length, 1, `TriOrb ID ${id}, rotation ${rotate}`);
-      const [tag] = results;
-      verifyMarker(tag, marker);
-      assert.ok(tag.refined && tag.translation && Math.abs(tag.translation[2] - 6.25) < 0.1,
-        `TriOrb pose for ID ${id}, rotation ${rotate}: ${JSON.stringify(tag)}`);
+  for (const [family, codes] of Object.entries(arcCodes)) {
+    assert.equal(setFamilies(masks[family]), 1);
+    const buffer = setImage(smallSide, smallSide, stride);
+    assert.ok(buffer > 0);
+    const sidePx = (samples[family][1] + 2) * 12;
+    const margin = (smallSide - sidePx) / 2;
+    for (let id = 0; id < codes.length; id++) {
+      for (let rotate = 0; rotate < 4; rotate++) {
+        const marker = { family, id, rotate, left: margin, top: margin, cellPixels: 12 };
+        module.HEAPU8.set(makeFrame(marker).subarray(0, smallSide * stride), buffer);
+        const results = readDetections();
+        assert.equal(results.length, 1, `${family} ID ${id}, rotation ${rotate}`);
+        const [tag] = results;
+        verifyMarker(tag, marker);
+        assert.ok(tag.translation && Math.abs(tag.translation[2] - 600 / sidePx) < 0.1,
+          `${family} pose for ID ${id}, rotation ${rotate}: ${JSON.stringify(tag)}`);
+        assert.ok(tag.refined, `unrefined ${family} ID ${id}, rotation ${rotate}`);
+      }
     }
   }
-
+  const arcMask = Object.keys(arcCodes).reduce((mask, family) => mask | masks[family], 0);
+  assert.equal(setFamilies(arcMask), 1);
+  verifyFrame(...Object.keys(arcCodes).map((family, index) => ({
+    ...triOrbMarker, family, left: 48 + index * 190,
+  })));
+  assert.equal(setFamilies(masks.TriOrb512), 1);
   assert.equal(setFocal(320), 1);
   assert.ok(Math.abs(detectFrame([triOrbMarker])[0].translation[2] - 2.5) < 0.05);
   assert.equal(setFocal(0), 1);

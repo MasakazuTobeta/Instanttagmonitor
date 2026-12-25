@@ -1,3 +1,5 @@
+import { familyLabel } from '../lib/triOrbPreferences';
+
 export type TagType = 'AprilTag' | 'AprilTag2' | 'AprilTag3' | 'ArUco' | 'TriOrb';
 export type CameraStatus = 'requesting' | 'ready' | 'error' | 'unsupported';
 export type DetectionCorner = [number, number];
@@ -16,7 +18,8 @@ export const ARUCO_FAMILIES = [
   'DICT_7X7_50', 'DICT_7X7_100', 'DICT_7X7_250', 'DICT_7X7_1000',
 ] as const;
 
-export const REALTIME_DETECTOR_FAMILIES = [...APRILTAG_FAMILIES, ...ARUCO_FAMILIES, 'TriOrb512'] as const;
+export const TRIORB_FAMILIES = ['TriOrb512', 'TriOrb_Arc_5x5', 'TriOrb_Arc_7x7'] as const;
+export const REALTIME_DETECTOR_FAMILIES = [...APRILTAG_FAMILIES, ...ARUCO_FAMILIES, ...TRIORB_FAMILIES] as const;
 export type RealtimeDetectorFamily = (typeof REALTIME_DETECTOR_FAMILIES)[number];
 export const REALTIME_DETECTOR_FAMILY_MASKS = Object.fromEntries(
   REALTIME_DETECTOR_FAMILIES.map((family, index) => [family, 1 << index]),
@@ -34,7 +37,7 @@ export interface CameraSource {
 
 export interface TriOrbSettings {
   calibrating?: boolean;
-  sizesMm: Record<number, number>;
+  sizesMm: Record<string, number>;
   sideMm: number | null;
   fovDeg: number;
 }
@@ -70,7 +73,7 @@ export const TAG_FAMILIES: Record<TagType, string[]> = {
   ],
   AprilTag2: ['tag36h11', 'tag25h9', 'tag16h5'],
   AprilTag3: ['tag36h11', 'tag25h9', 'tag16h5'],
-  TriOrb: ['TriOrb512'],
+  TriOrb: [...TRIORB_FAMILIES],
   ArUco: [
     'DICT_4X4_50',
     'DICT_4X4_100',
@@ -173,11 +176,11 @@ export function getRealtimeDetectorSelectionLabel(settings: DetectionSettings) {
   }
 
   if (families.length === 1) {
-    return families[0];
+    return familyLabel(families[0]);
   }
 
   if (families.length === 2) {
-    return families.join(', ');
+    return families.map(familyLabel).join(', ');
   }
 
   return `${families.length} families`;

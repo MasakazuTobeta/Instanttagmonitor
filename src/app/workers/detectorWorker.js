@@ -3,7 +3,7 @@ const SQUARE_TAG_BASE_URL = new URL('../vendor/squaretag/', self.location.href);
 // Keep the WASM and its glue on the same ABI when upgrading an installed PWA.
 function squareAsset(name) {
   const url = new URL(name, SQUARE_TAG_BASE_URL);
-  url.searchParams.set('abi', 'triorb512-v2');
+  url.searchParams.set('abi', 'triorb-arc-v3');
   return url.href;
 }
 
@@ -17,9 +17,12 @@ const EXACT_IN_MULTI_FAMILY = new Set(['tag16h5', 'tagCircle21h7']);
 const ARUCO_FAMILIES = [4, 5, 6, 7].flatMap(size =>
   [50, 100, 250, 1000].map(count => `DICT_${size}X${size}_${count}`),
 );
-const FAMILIES = [...APRILTAG_FAMILIES, ...ARUCO_FAMILIES, 'TriOrb512'];
+const ARC_SIDES = { TriOrb512: 6, TriOrb_Arc_5x5: 5, TriOrb_Arc_7x7: 7 };
+const FAMILIES = [...APRILTAG_FAMILIES, ...ARUCO_FAMILIES, ...Object.keys(ARC_SIDES)];
 const FAMILY_MASKS = Object.fromEntries(FAMILIES.map((family, index) => [family, 1 << index]));
-const SQUARE_TAG_MASK = FAMILY_MASKS.tag36h11 | FAMILY_MASKS.TriOrb512 | ARUCO_FAMILIES.reduce(
+FAMILY_MASKS.TriOrb_Arc_6x6 = FAMILY_MASKS.TriOrb512;
+const ARC_MASK = Object.keys(ARC_SIDES).reduce((mask, family) => mask | FAMILY_MASKS[family], 0);
+const SQUARE_TAG_MASK = FAMILY_MASKS.tag36h11 | ARC_MASK | ARUCO_FAMILIES.reduce(
   (mask, family) => mask | FAMILY_MASKS[family], 0,
 );
 
@@ -80,8 +83,9 @@ function loadSquareTag() {
   return squareTagPromise;
 }
 
-function markerSize(id, settings) {
-  return settings?.sizesMm?.[id] ?? settings?.sideMm;
+function markerSize({ family, id }, settings) {
+  const key = family === 'TriOrb512' ? id : `${family}:${id}`;
+  return settings?.sizesMm?.[key] ?? settings?.sideMm;
 }
 
 function triOrbPosition(detection, settings) {
@@ -90,7 +94,7 @@ function triOrbPosition(detection, settings) {
       !translation.every(Number.isFinite) || translation[2] <= 0 ||
       !Number.isFinite(poseErrorPx) || poseErrorPx < 0) return undefined;
 
-  const sideMm = markerSize(detection.id, settings);
+  const sideMm = markerSize(detection, settings);
   if (!Number.isFinite(sideMm) || sideMm <= 0) return undefined;
   const [xMm, yMm, zMm] = translation.map(value => value * sideMm);
   return { xMm, yMm, zMm, distanceMm: Math.hypot(xMm, yMm, zMm), sideMm, refined, poseErrorPx };
@@ -128,15 +132,17 @@ function readDetections(detector, job, requireExactShortCodes = false) {
     .filter(({ family, hamming }) =>
       !requireExactShortCodes || !EXACT_IN_MULTI_FAMILY.has(family) || hamming === 0,
     )
-    .map(detection => ({
-      id: detection.id,
-      tagType: detection.family === 'TriOrb512' ? 'TriOrb'
-        : detection.family.startsWith('DICT_') ? 'ArUco' : 'AprilTag',
-      needsSize: detection.family === 'TriOrb512' && !markerSize(detection.id, job.settings.triorb),
-      position: detection.family === 'TriOrb512' ? triOrbPosition(detection, job.settings.triorb) : undefined,
-      family: detection.family,
-      corners: detection.corners.map(corner => [corner.x, corner.y]),
-    }));
+    .map(detection => {
+      const { family, id, corners } = detection;
+      const isArc = Object.hasOwn(ARC_SIDES, family);
+      return {
+        family, id,
+        tagType: isArc ? 'TriOrb' : family.startsWith('DICT_') ? 'ArUco' : 'AprilTag',
+        needsSize: isArc && !markerSize(detection, job.settings.triorb),
+        position: isArc ? triOrbPosition(detection, job.settings.triorb) : undefined,
+        corners: corners.map(corner => [corner.x, corner.y]),
+      };
+    });
 }
 
 function configureFamilies(detector, mask) {
@@ -184,7 +190,8 @@ function removeDictionaryAliases(detections) {
   // A finer grid can alias a coarser code when sampled at fewer cell centers.
   // Compare the physical border across rotations, never just the marker ID.
   const sides = result.map(({ family }) => {
-    if (family === 'tag36h11' || family === 'TriOrb512') return 6;
+    if (Object.hasOwn(ARC_SIDES, family)) return ARC_SIDES[family];
+    if (family === 'tag36h11') return 6;
     if (family === 'tag25h9') return 5;
     if (family === 'tag16h5') return 4;
     return Number(/^DICT_([4-7])X/.exec(family)?.[1] ?? 0);
@@ -216,7 +223,7 @@ async function detect(job) {
     const detections = [];
     if (square) {
       configureFamilies(square, squareMask);
-      if (squareMask & FAMILY_MASKS.TriOrb512) configureFocalLength(square, job);
+      if (squareMask & ARC_MASK) configureFocalLength(square, job);
       detections.push(...readDetections(square, job));
     }
     if (april) {
