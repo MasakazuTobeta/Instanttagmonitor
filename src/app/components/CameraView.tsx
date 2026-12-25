@@ -1,3 +1,4 @@
+import { adaptiveSearch, fitFrame } from '../lib/adaptiveSearch';
 import { familyLabel } from '../lib/triOrbPreferences';
 import { RecordingControl } from './RecordingControl';
 import { useEffect, useRef, useState } from 'react';
@@ -24,6 +25,25 @@ interface CameraViewProps {
 
 const EMPTY_DETECTIONS: DetectionResult[] = [];
 
+// Resize before reading pixels back from the canvas. Native crops use the
+// same video frame and never require a full-size RGBA snapshot.
+function readGray(video: HTMLVideoElement, canvas: HTMLCanvasElement, width: number, height: number,
+                  region?: { x: number; y: number }) {
+  if (canvas.width !== width) canvas.width = width;
+  if (canvas.height !== height) canvas.height = height;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return null;
+  if (region) ctx.drawImage(video, region.x, region.y, width, height, 0, 0, width, height);
+  else ctx.drawImage(video, 0, 0, width, height);
+
+  const rgba = ctx.getImageData(0, 0, width, height).data;
+  const gray = new Uint8Array(width * height);
+  for (let i = 0, j = 0; i < gray.length; i++, j += 4) {
+    gray[i] = (rgba[j] * 77 + rgba[j + 1] * 150 + rgba[j + 2] * 29) >> 8;
+  }
+  return gray.buffer;
+}
+
 export function CameraView({
   isDetecting,
   settings,
@@ -35,7 +55,10 @@ export function CameraView({
   const fullSpeed = settings.performanceProfile === 'full';
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const captureCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const searchRef = useRef<ReturnType<typeof adaptiveSearch> | null>(null);
+  const submittedAt = useRef(0);
+  const searchSize = useRef('');
+  const sourceSize = useRef({ width: 0, height: 0 });
   const cameraRequest = useRef(0);
   const streamRef = useRef<MediaStream | null>(null);
   const cancelFrameRef = useRef<(() => void) | null>(null);
@@ -63,7 +86,6 @@ export function CameraView({
   }, [settings]);
 
   useEffect(() => {
-    captureCanvasRef.current = document.createElement('canvas');
     setupWorker();
     startCamera();
 
@@ -112,7 +134,7 @@ export function CameraView({
   }, [cameraStatus, settings]);
 
   useEffect(() => {
-    if (!fullSpeed || !isDetecting || cameraStatus !== 'ready') return;
+    if (!isDetecting || cameraStatus !== 'ready') return;
     let lastSample = performance.now();
     const timer = window.setInterval(() => {
       const now = performance.now();
@@ -121,7 +143,7 @@ export function CameraView({
       lastSample = now;
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [fullSpeed, isDetecting, cameraStatus, settings]);
+  }, [isDetecting, cameraStatus, settings]);
 
   useEffect(() => {
     const video = videoRef.current;
@@ -194,11 +216,23 @@ export function CameraView({
             : event.data.error ?? 'Detector unavailable',
         );
 
-        if (!isDetectingRef.current) {
+        const video = videoRef.current;
+        if (!isDetectingRef.current || !video) return;
+        if (sourceSize.current.width !== video.videoWidth || sourceSize.current.height !== video.videoHeight) {
+          // Ignore a result captured before rotation or a camera size change.
+          searchRef.current = null;
+          clearDetectionHistory();
+          clearCanvas();
+          onDetectionUpdate(EMPTY_DETECTIONS, event.data.backend);
           return;
         }
 
-        if (event.data.backend === 'wasm') completedFramesRef.current += 1;
+        if (event.data.backend === 'wasm') {
+          completedFramesRef.current += 1;
+          searchRef.current?.complete(performance.now() - submittedAt.current, event.data.detections);
+        } else {
+          searchRef.current = null;
+        }
 
         const stableDetections = filterStableDetections(event.data.detections);
         drawDetections(stableDetections);
@@ -311,43 +345,45 @@ export function CameraView({
     }
   };
 
-  const extractGrayscaleFrame = (video: HTMLVideoElement) => {
-    if (!captureCanvasRef.current) {
-      return null;
-    }
-
-    const captureCanvas = captureCanvasRef.current;
-    const width = video.videoWidth;
-    const height = video.videoHeight;
-
-    if (captureCanvas.width !== width || captureCanvas.height !== height) {
-      captureCanvas.width = width;
-      captureCanvas.height = height;
-    }
-
-    const ctx = captureCanvas.getContext('2d', { willReadFrequently: true });
-    if (!ctx) {
-      return null;
-    }
-
-    ctx.drawImage(video, 0, 0, width, height);
-    const imageData = ctx.getImageData(0, 0, width, height).data;
-    const grayscale = new Uint8Array(width * height);
-
-    for (let pixelIndex = 0, dataIndex = 0; pixelIndex < grayscale.length; pixelIndex += 1, dataIndex += 4) {
-      const red = imageData[dataIndex];
-      const green = imageData[dataIndex + 1];
-      const blue = imageData[dataIndex + 2];
-      grayscale[pixelIndex] = (red * 77 + green * 150 + blue * 29) >> 8;
-    }
-
-    return grayscale;
-  };
-
   const startDetection = () => {
     stopDetection();
     frameRef.current = 0;
     let lastMediaTime = -1;
+    const fps = streamRef.current?.getVideoTracks()[0]?.getSettings().frameRate;
+    const capture = document.createElement('canvas');
+    const crop = document.createElement('canvas');
+
+    const captureFrame = (video: HTMLVideoElement): DetectionWorkerRequest | null => {
+      const { videoWidth: sourceWidth, videoHeight: sourceHeight } = video;
+      if (sourceSize.current.width !== sourceWidth || sourceSize.current.height !== sourceHeight) {
+        sourceSize.current = { width: sourceWidth, height: sourceHeight };
+        clearDetectionHistory();
+        searchRef.current = null;
+      }
+      if (fullSpeed && !searchRef.current) {
+        searchRef.current = adaptiveSearch(sourceWidth, sourceHeight, fps);
+      }
+      const { width, height, regions } = searchRef.current?.next() ??
+        { width: sourceWidth, height: sourceHeight, regions: [] };
+      const grayscale = readGray(video, capture, width, height);
+      if (!grayscale) return null;
+
+      const request: DetectionWorkerRequest = {
+        type: 'detect', width, height, grayscale,
+        frame: frameRef.current, generation: generationRef.current, settings,
+      };
+      if (fullSpeed) {
+        request.sourceWidth = sourceWidth;
+        request.sourceHeight = sourceHeight;
+        request.regions = [];
+        for (const region of regions) {
+          const pixels = readGray(video, crop, region.width, region.height, region);
+          if (pixels) request.regions.push({ ...region, grayscale: pixels });
+        }
+      }
+      searchSize.current = `${width} × ${height}`;
+      return request;
+    };
 
     const scheduleFrame = (video: HTMLVideoElement) => {
       if (fullSpeed && typeof video.requestVideoFrameCallback === 'function') {
@@ -388,9 +424,9 @@ export function CameraView({
           return;
         }
 
-        const grayscale = extractGrayscaleFrame(video);
-
-        if (!grayscale) {
+        submittedAt.current = performance.now();
+        const request = captureFrame(video);
+        if (!request) {
           lastBackendRef.current = 'unavailable';
           clearDetectionHistory();
           setPipelineLabel('Frame capture unavailable');
@@ -398,18 +434,9 @@ export function CameraView({
           onDetectionUpdate(EMPTY_DETECTIONS, 'unavailable');
         } else {
           workerBusyRef.current = true;
-          const request: DetectionWorkerRequest = {
-            type: 'detect',
-            width: video.videoWidth,
-            height: video.videoHeight,
-            frame: frameRef.current,
-            generation: generationRef.current,
-            settings,
-            grayscale: grayscale.buffer,
-          };
-
           if (workerRef.current) {
-            workerRef.current.postMessage(request, [request.grayscale]);
+            const transfers = [request.grayscale, ...(request.regions ?? []).map(r => r.grayscale)];
+            workerRef.current.postMessage(request, transfers);
           } else {
             lastBackendRef.current = 'unavailable';
             clearDetectionHistory();
@@ -432,6 +459,8 @@ export function CameraView({
     cancelFrameRef.current = null;
     completedFramesRef.current = 0;
     setDetectionFps(null);
+    searchRef.current = null;
+    searchSize.current = '';
 
     workerBusyRef.current = false;
     clearDetectionHistory();
@@ -445,8 +474,9 @@ export function CameraView({
     }
 
     const canvas = canvasRef.current;
-    const width = videoRef.current.videoWidth;
-    const height = videoRef.current.videoHeight;
+    const { videoWidth, videoHeight } = videoRef.current;
+    if (!videoWidth || !videoHeight) return;
+    const { width, height } = fitFrame(videoWidth, videoHeight, 1440);
 
     if (canvas.width !== width || canvas.height !== height) {
       canvas.width = width;
@@ -477,7 +507,12 @@ export function CameraView({
 
     clearCanvas();
 
+    const video = videoRef.current;
+    if (!video?.videoWidth || !video.videoHeight) return;
+    const sx = ctx.canvas.width / video.videoWidth;
+    const sy = ctx.canvas.height / video.videoHeight;
     detections.forEach(detection => {
+      const corners = detection.corners.map(([x, y]) => [x * sx, y * sy]);
       const isArUco = detection.tagType === 'ArUco';
       const isTriOrb = detection.tagType === 'TriOrb';
       const color = isTriOrb ? '#fbbf24' : isArUco ? '#38bdf8' : '#22c55e';
@@ -485,7 +520,7 @@ export function CameraView({
       const scale = isTriOrb ? Math.max(1, Math.min(ctx.canvas.width, ctx.canvas.height) / 540) : 1;
       ctx.lineWidth = 3 * scale;
       ctx.beginPath();
-      detection.corners.forEach((corner, index) => {
+      corners.forEach((corner, index) => {
         if (index === 0) {
           ctx.moveTo(corner[0], corner[1]);
         } else {
@@ -496,7 +531,7 @@ export function CameraView({
       ctx.stroke();
 
       ctx.fillStyle = color;
-      detection.corners.forEach(corner => {
+      corners.forEach(corner => {
         ctx.beginPath();
         ctx.arc(corner[0], corner[1], 4 * scale, 0, 2 * Math.PI);
         ctx.fill();
@@ -508,8 +543,8 @@ export function CameraView({
         const fit = Math.max(clientWidth / w, clientHeight / h) || 1;
         const cropX = (w - clientWidth / fit) / 2;
         const cropY = (h - clientHeight / fit) / 2;
-        const left = Math.min(...detection.corners.map(([x]) => x));
-        const top = Math.min(...detection.corners.map(([, y]) => y));
+        const left = Math.min(...corners.map(([x]) => x));
+        const top = Math.min(...corners.map(([, y]) => y));
         const distance = detection.position?.distanceMm;
         const grid = familyLabel(detection.family)?.split('_').at(-1);
         const label = `${grid} · ID ${detection.id}` + (distance ? ` · ≈${Math.round(distance)} mm` : '');
@@ -527,8 +562,8 @@ export function CameraView({
         return;
       }
 
-      const anchorX = detection.corners[0][0];
-      const anchorY = detection.corners[0][1] - 52;
+      const anchorX = corners[0][0];
+      const anchorY = corners[0][1] - 52;
 
       ctx.fillStyle = 'rgba(3, 7, 18, 0.82)';
       ctx.fillRect(anchorX - 4, anchorY, 156, 48);
@@ -562,13 +597,22 @@ export function CameraView({
         ref={canvasRef}
         className="pointer-events-none absolute inset-0 h-full w-full object-cover"
       />
-      <div className="pointer-events-none absolute bottom-36 left-4 z-10 hidden rounded-full border border-emerald-400/40 bg-emerald-500/10 px-3 py-1 text-xs font-medium text-emerald-200 backdrop-blur sm:block">
-        {pipelineLabel}
-      </div>
-      {fullSpeed && isDetecting && cameraStatus === 'ready' && (
-        <div className="pointer-events-none absolute bottom-[calc(env(safe-area-inset-bottom)+7rem)] left-4 z-10 rounded-xl border border-white/15 bg-neutral-950/85 px-3 py-2 text-xs text-white">
-          <div className="font-semibold tabular-nums">検出 {detectionFps?.toFixed(1) ?? '—'} FPS</div>
-          <div className="text-white/70">{videoRef.current?.videoWidth} × {videoRef.current?.videoHeight}</div>
+      {isDetecting && cameraStatus === 'ready' ? (
+        <div className="pointer-events-none absolute bottom-[calc(env(safe-area-inset-bottom)+7rem)] left-3 z-10 rounded-xl border border-white/15 bg-neutral-950/85 px-2.5 py-1.5 text-xs tabular-nums text-white">
+          <div className="font-semibold">検出 {detectionFps?.toFixed(1) ?? '—'} FPS</div>
+          {lastBackendRef.current === 'unavailable' && detectionFps === 0 && (
+            <div className="max-w-28 break-words text-[10px] text-amber-200">{pipelineLabel}</div>
+          )}
+          {fullSpeed && (
+            <div className="text-[10px] leading-4 text-white/75">
+              <div>映像 {videoRef.current?.videoWidth} × {videoRef.current?.videoHeight}</div>
+              <div>探索 {searchSize.current || '—'}</div>
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="pointer-events-none absolute bottom-36 left-4 z-10 hidden rounded-full border border-emerald-400/40 bg-emerald-500/10 px-3 py-1 text-xs font-medium text-emerald-200 backdrop-blur sm:block">
+          {pipelineLabel}
         </div>
       )}
       <RecordingControl stream={cameraStatus === 'ready' ? streamRef.current : null} />

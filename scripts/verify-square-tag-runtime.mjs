@@ -84,12 +84,12 @@ async function verify(module) {
   const setFocal = module.cwrap('st_set_focal_px', 'number', ['number']);
   const setImage = module.cwrap('st_set_img_buffer', 'number', ['number', 'number', 'number']);
   const detect = module.cwrap('st_detect', 'number', []);
+  const detectRegion = module.cwrap('st_detect_region', 'number', ['number', 'number', 'number', 'number']);
   const reset = module.cwrap('st_reset', null, []);
   assert.equal(init(), 1, 'initialize square-tag runtime');
 
   const decoder = new TextDecoder();
-  function readDetections() {
-    const header = detect();
+  function readDetections(header = detect()) {
     assert.ok(header > 0, 'detections must return a result header');
     const length = module.getValue(header, 'i32');
     const start = module.getValue(header + 4, 'i32');
@@ -146,6 +146,27 @@ async function verify(module) {
     expected.forEach((value, axis) => assert.ok(Math.abs(tag.translation[axis] - value) < 0.02 * expected[2],
       `axis ${axis} expected ${value}, got ${JSON.stringify(tag)}`));
   }
+  // A cropped observation must use the optical center of the original camera.
+  for (const family of Object.keys(samples)) {
+    const mask = masks[family];
+    assert.equal(setFamilies(mask), 1);
+    const marker = { family, left: 40, top: 40, cellPixels: 12 };
+    const pointer = setImage(192, 192, stride);
+    module.HEAPU8.set(makeFrame(marker).subarray(0, 192 * stride), pointer);
+    const [tag] = readDetections(detectRegion(mask, 640, -40.5, 159.5));
+    verifyMarker(tag, marker);
+    if (arcCodes[family]) {
+      const side = (samples[family][1] + 2) * marker.cellPixels;
+      const center = 39.5 + side / 2;
+      const expected = [center + 40.5, center - 159.5, 640];
+      expected.forEach((value, axis) =>
+        assert.ok(Math.abs(tag.translation[axis] * side - value) < 4, JSON.stringify(tag)));
+    }
+    assert.equal(module.getValue(detectRegion(mask, 640, NaN, 0), 'i32'), 0);
+    assert.equal(module.getValue(detectRegion(0, 640, 0, 0), 'i32'), 0);
+    verifyFrame({ family, left: 104, top: 126 });
+  }
+
   // Exercise near-frontoparallel poses, including the IPPE half-turn singularity.
   assert.equal(setFocal(600), 1);
   const smallSide = 160;

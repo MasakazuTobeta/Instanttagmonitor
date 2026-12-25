@@ -68,12 +68,12 @@ bool refine(const cv::Mat& gray, const aruco3cuda::DictionaryTable& table, int i
     return true;
 }
 
-std::optional<Pose> locate(Points corners, cv::Size size, double focal_px) {
+std::optional<Pose> locate(Points corners, const Camera& intrinsics) {
     // Coordinates in physical marker-side units keep the size registry in the app.
     static const std::vector<cv::Point3d> square{
         {-0.5, -0.5, 0}, {0.5, -0.5, 0}, {0.5, 0.5, 0}, {-0.5, 0.5, 0}};
-    const cv::Matx33d camera(focal_px, 0, (size.width - 1) * 0.5,
-                             0, focal_px, (size.height - 1) * 0.5,
+    const cv::Matx33d camera(intrinsics.focal_px, 0, intrinsics.principal.x,
+                             0, intrinsics.focal_px, intrinsics.principal.y,
                              0, 0, 1);
     // A cyclic shift preserves the center and keeps IPPE away from a numerically
     // unstable half-turn. Leave the caller's decoded corner order untouched.
@@ -100,7 +100,7 @@ std::optional<Pose> locate(Points corners, cv::Size size, double focal_px) {
 }
 }  // namespace
 
-std::vector<Detection> locate_tags(const cv::Mat& gray, double focal_px,
+std::vector<Detection> locate_tags(const cv::Mat& gray, const Camera& camera,
                                    const aruco3cuda::DictionaryTable& table,
                                    aruco3cuda::cpu::CpuResult tags) {
     std::vector<Detection> results;
@@ -108,8 +108,8 @@ std::vector<Detection> locate_tags(const cv::Mat& gray, double focal_px,
         Detection tag{tags.ids_[i], std::move(tags.corners_[i]), false, {}};
         try {
             tag.refined = refine(gray, table, tag.id, tag.corners);
-            if (focal_px > 0)
-                tag.pose = locate(tag.corners, gray.size(), focal_px);
+            if (camera.focal_px > 0)
+                tag.pose = locate(tag.corners, camera);
         } catch (const cv::Exception&) {
             // A degenerate fit must not discard a decoded ID or other detections.
         }

@@ -8,6 +8,7 @@
 #include <string>
 #include <utility>
 #include <vector>
+#include "aruco3cuda/apriltag/small_cpu/detector.hpp"
 #include "aruco3cuda/apriltag/small_cpu/video_detector.hpp"
 #include "aruco3cuda/dictionary.hpp"
 #include "cpu_video_detector.hpp"
@@ -20,6 +21,7 @@ struct ArcFamily {
     const char* dictionary;
     const aruco3cuda::DictionaryTable* table = nullptr;
     std::unique_ptr<aruco3cuda::cpu::CpuVideoDetector> reader;
+    std::unique_ptr<aruco3cuda::cpu::CpuDetector> crop;
 };
 // Keep the original 6x6 worker ID and bit position.
 std::array<ArcFamily, 3> arcs{{
@@ -35,6 +37,7 @@ const std::array<const char*, 16> dictionaries{
         "DICT_6X6_50", "DICT_6X6_100", "DICT_6X6_250", "DICT_6X6_1000",
         "DICT_7X7_50", "DICT_7X7_100", "DICT_7X7_250", "DICT_7X7_1000"};
 std::unique_ptr<aruco3cuda::apriltag_small_cpu::VideoDetector> video;
+std::unique_ptr<aruco3cuda::apriltag_small_cpu::Detector> tag36_crop;
 std::array<std::unique_ptr<aruco3cuda::cpu::CpuDetector>, 16> readers;
 // Smaller OpenCV dictionaries are prefixes. Share a scan only when the
 // larger dictionary accepts the same number of corrected bits.
@@ -43,6 +46,7 @@ struct Scan {
     int side;
     int corrections;
     std::vector<const aruco3cuda::DictionaryTable*> families;
+    std::uint32_t mask = 0;
 };
 std::vector<Scan> scans;
 std::vector<std::uint8_t> pixels;
@@ -89,8 +93,11 @@ int st_init() {
     try {
         cv::setNumThreads(1);
         video = std::make_unique<aruco3cuda::apriltag_small_cpu::VideoDetector>();
-        for (auto& arc : arcs)
+        tag36_crop.reset();
+        for (auto& arc : arcs) {
             arc.reader.reset();
+            arc.crop.reset();
+        }
         readers = {};
         selection = 1;
         focal_px = 0;
@@ -135,6 +142,7 @@ int st_set_families(std::uint32_t mask) {
                 selected.back().corrections != corrections)
                 selected.push_back({i, table->marker_size_, corrections, {}});
             selected.back().reader = i;
+            selected.back().mask |= 1U << (i + 7);
             selected.back().families.push_back(table);
         }
         for (const auto& scan : selected) {
@@ -192,7 +200,32 @@ std::uint8_t* st_set_img_buffer(int w, int h, int pitch) {
         return nullptr;
     }
 }
-const Result* st_detect() {
+}  // extern "C"
+
+namespace {
+// A crop may jump to a different tag every call. Keep it out of both video histories.
+bool read_arc(ArcFamily& arc, const cv::Mat& gray, bool crop, aruco3cuda::cpu::CpuResult& tags) {
+    if (!crop) {
+        aruco3cuda::cpu::CpuVideoResult frame;
+        if (!arc.reader || arc.reader->detect(gray, &frame) != aruco3cuda::Status::kOk)
+            return false;
+        tags = std::move(frame.detections_);
+        return true;
+    }
+    if (!arc.crop) {
+        auto reader = std::make_unique<aruco3cuda::cpu::CpuDetector>();
+        aruco3cuda::DetectorConfig config;
+        config.error_correction_rate_ = 1.0;
+        aruco3cuda::cpu::CpuOptions options;
+        options.sampled_square_stride_px_ = 2;
+        if (reader->initialize(arc.dictionary, config, nullptr, options) != aruco3cuda::Status::kOk)
+            return false;
+        arc.crop = std::move(reader);
+    }
+    return arc.crop->detect(gray, &tags) == aruco3cuda::Status::kOk;
+}
+
+const Result* detect(std::uint32_t mask, const triorb::Camera& camera, bool crop) {
     result = {};
     if (!video || width <= 0 || height <= 0)
         return &result;
@@ -201,20 +234,27 @@ const Result* st_detect() {
         std::ostringstream out;
         out << std::setprecision(9) << '[';
         bool first = true;
-        if (selection & 1U) {
-            for (const auto& tag : video->detect(gray))
+        if (mask & 1U) {
+            if (crop) {
+                if (!tag36_crop)
+                    tag36_crop = std::make_unique<aruco3cuda::apriltag_small_cpu::Detector>();
+                tag36_crop->reset();
+            }
+            for (const auto& tag : crop ? tag36_crop->detect(gray) : video->detect(gray))
                 append(out, first, tag.id_, "tag36h11", tag.corners_px_);
         }
-        for (const auto& arc : arcs) {
-            if (!(selection & arc.mask))
+        for (auto& arc : arcs) {
+            if (!(mask & arc.mask))
                 continue;
-            aruco3cuda::cpu::CpuVideoResult frame;
-            if (!arc.reader || arc.reader->detect(gray, &frame) != aruco3cuda::Status::kOk)
+            aruco3cuda::cpu::CpuResult tags;
+            if (!read_arc(arc, gray, crop, tags))
                 return &result;
-            for (const auto& tag : triorb::locate_tags(gray, focal_px, *arc.table, std::move(frame.detections_)))
+            for (const auto& tag : triorb::locate_tags(gray, camera, *arc.table, std::move(tags)))
                 append(out, first, tag.id, arc.name, tag.corners, &tag);
         }
         for (const auto& scan : scans) {
+            if (!(scan.mask & mask))
+                continue;
             const auto i = scan.reader;
             aruco3cuda::cpu::CpuResult tags;
             std::string error;
@@ -236,4 +276,17 @@ const Result* st_detect() {
         return &result;
     }
 }
+}  // namespace
+
+extern "C" const Result* st_detect() {
+    return detect(selection, {focal_px, {(width - 1) * 0.5, (height - 1) * 0.5}}, false);
+}
+
+extern "C" const Result* st_detect_region(std::uint32_t mask, double focal, double cx, double cy) {
+    if (!(mask & selection) || (mask & (mask - 1)) || !std::isfinite(focal) || focal < 0 ||
+        !std::isfinite(cx) || !std::isfinite(cy)) {
+        result = {};
+        return &result;
+    }
+    return detect(mask, {focal, {cx, cy}}, true);
 }

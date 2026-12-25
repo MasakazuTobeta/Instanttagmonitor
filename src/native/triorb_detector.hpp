@@ -9,6 +9,11 @@
 #include <opencv2/core.hpp>
 
 namespace triorb {
+struct Camera {
+    double focal_px;
+    cv::Point2d principal;
+};
+
 struct Pose {
     // Camera axes: right, down, forward. The unit is the black square's side.
     cv::Vec3d translation;
@@ -22,7 +27,7 @@ struct Detection {
     std::optional<Pose> pose;
 };
 
-std::vector<Detection> locate_tags(const cv::Mat& gray, double focal_px,
+std::vector<Detection> locate_tags(const cv::Mat& gray, const Camera& camera,
                                    const aruco3cuda::DictionaryTable& table,
                                    aruco3cuda::cpu::CpuResult tags);
 }  // namespace triorb

@@ -5,12 +5,17 @@ import { runInNewContext } from 'node:vm';
 
 const workerSource = readFileSync(new URL('../src/app/workers/detectorWorker.js', import.meta.url), 'utf8');
 
-function mockRuntime(prefix, log, detections) {
+function mockRuntime(prefix, log, detections, regionDetections = []) {
   const module = { HEAPU8: new Uint8Array(2048) };
   const resultPointer = 4;
   const resultOffset = 64;
   const inputPointer = 16;
-  const results = new TextEncoder().encode(JSON.stringify(detections));
+  let results;
+  function write(tags) {
+    results = new TextEncoder().encode(JSON.stringify(tags));
+    module.HEAPU8.set(results, resultOffset);
+    return resultPointer;
+  }
 
   module.getValue = pointer => {
     if (pointer === resultPointer) return results.length;
@@ -33,8 +38,12 @@ function mockRuntime(prefix, log, detections) {
       [`${prefix}_set_img_buffer`]: () => inputPointer,
       [`${prefix}_detect`]: () => {
         log.push([prefix, 'detect', module.HEAPU8[inputPointer]]);
-        module.HEAPU8.set(results, resultOffset);
-        return resultPointer;
+        return write(detections);
+      },
+      [`${prefix}_detect_region`]: (mask, focal, cx, cy) => {
+        log.push([prefix, 'region', mask, focal, cx, cy, module.HEAPU8[inputPointer]]);
+        if (regionDetections === null) throw new Error('crop failed');
+        return write(regionDetections);
       },
       [`${prefix}_reset`]: () => log.push([prefix, 'reset']),
     };
@@ -55,6 +64,7 @@ function detection(family, x = 1, id = 42, hamming = 0) {
 
 function createWorker({
   delaySquareTag = Promise.resolve(),
+  regionDetections = [],
   squareDetections = [detection('DICT_4X4_1000')],
   aprilDetections = [detection('tag25h9', 65)],
 } = {}) {
@@ -74,7 +84,7 @@ function createWorker({
     if (new URL(url).pathname.endsWith('/square_tag_wasm.js')) {
       agent.SquareTagWasm = async () => {
         await delaySquareTag;
-        return mockRuntime('st', log, squareDetections);
+        return mockRuntime('st', log, squareDetections, regionDetections);
       };
     } else {
       assert.ok(url.endsWith('/apriltag_wasm.js'));
@@ -315,4 +325,71 @@ test('Arc families sharing an ID use independent dimensions and mask bits', asyn
   assert.deepEqual(worker.log.find(row => row[1] === 'families'), ['st', 'families', 7 << 23]);
   await worker.detect(2, ['TriOrb_Arc_6x6']);
   assert.deepEqual(worker.log.filter(row => row[1] === 'families').at(-1), ['st', 'families', 1 << 23]);
+});
+
+function adaptiveFrame(regions = []) {
+  return {
+    sourceWidth: 32, sourceHeight: 24, width: 16, height: 12,
+    grayscale: new Uint8Array(16 * 12).buffer, regions,
+    settings: { performanceProfile: 'full', families: ['TriOrb512'], triorb: { sideMm: 60, fovDeg: 90 } },
+  };
+}
+
+const crop = {
+  family: 'TriOrb512', id: 42, x: 8, y: 6, width: 12, height: 10,
+  grayscale: new Uint8Array(12 * 10).fill(7).buffer,
+};
+
+test('adaptive search maps pixel centers to video and prefers a fresh matching crop', async () => {
+  const coarse = detection('TriOrb512');
+  coarse.corners = [{ x: 4, y: 4 }, { x: 6, y: 4 }, { x: 6, y: 6 }, { x: 4, y: 6 }];
+  const fine = detection('TriOrb512');
+  fine.corners = [{ x: 1, y: 2 }, { x: 5, y: 2 }, { x: 5, y: 6 }, { x: 1, y: 6 }];
+  const worker = createWorker({ squareDetections: [coarse], regionDetections: [fine] });
+  const global = await worker.detect(1, null, adaptiveFrame());
+  assert.deepEqual(global.detections[0].corners[0], [8.5, 8.5]);
+  const result = await worker.detect(2, null, adaptiveFrame([crop, crop]));
+  assert.equal(result.detections.length, 1);
+  assert.deepEqual(result.detections[0].corners, [[9, 8], [13, 8], [13, 12], [9, 12]]);
+  const [, , mask, focal, cx, cy, pixel] = worker.log.find(row => row[1] === 'region');
+  assert.equal(mask, 1 << 23);
+  assert.ok(Math.abs(focal - 16) < 1e-6);
+  assert.deepEqual([cx, cy, pixel], [7.5, 5.5, 7]);
+});
+
+test('native search only recovers a verified ID within a valid active-family crop', async () => {
+  const worker = createWorker({
+    squareDetections: [], regionDetections: [detection('TriOrb512'), detection('TriOrb_Arc_7x7')],
+  });
+  const result = await worker.detect(1, null, adaptiveFrame([crop]));
+  assert.deepEqual(result.detections.map(d => [d.family, d.id]), [['TriOrb512', 42]]);
+  for (const change of [{ id: 5 }, { family: 'TriOrb_Arc_7x7' }, { width: 4 }, { x: 24 }]) {
+    const missing = await worker.detect(2, null, adaptiveFrame([{ ...crop, ...change }]));
+    assert.deepEqual(missing.detections, []);
+  }
+  assert.equal(worker.log.filter(row => row[1] === 'region').length, 2);
+  const invalid = await worker.detect(3, null, { ...adaptiveFrame([crop]), sourceWidth: 8 });
+  assert.equal(invalid.backend, 'unavailable');
+});
+
+test('a failed optional crop leaves the whole-frame detections available', async () => {
+  const worker = createWorker({ squareDetections: [detection('TriOrb512')], regionDetections: null });
+  const result = await worker.detect(1, null, adaptiveFrame([null, crop]));
+  assert.equal(result.backend, 'wasm');
+  assert.equal(result.detections.length, 1);
+  assert.equal(worker.errors.length, 1);
+});
+
+test('a verified finer crop wins a grid alias but does not revive a replaced same-grid ID', async () => {
+  const frame = adaptiveFrame([crop]);
+  frame.settings.families = 'all';
+  const fine = detection('TriOrb512');
+  fine.corners = [{ x: 1, y: 2 }, { x: 5, y: 2 }, { x: 5, y: 6 }, { x: 1, y: 6 }];
+  for (const [family, expected] of [['DICT_4X4_50', 42], ['TriOrb512', 37], ['TriOrb_Arc_7x7', 37]]) {
+    const coarse = detection(family, 4, 37);
+    coarse.corners = [{ x: 4, y: 4 }, { x: 6, y: 4 }, { x: 6, y: 6 }, { x: 4, y: 6 }];
+    const worker = createWorker({ squareDetections: [coarse], aprilDetections: [], regionDetections: [fine] });
+    const result = await worker.detect(1, null, frame);
+    assert.deepEqual(result.detections.map(d => d.id), [expected]);
+  }
 });
