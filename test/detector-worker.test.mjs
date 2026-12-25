@@ -191,6 +191,42 @@ test('a dense square suppresses only coarser readings of the same border', async
   ]);
 });
 
+test('all corner starts and both windings match the same physical square', async () => {
+  const aliases = [];
+  for (const reverse of [false, true]) {
+    for (let start = 0; start < 4; start++) {
+      const alias = detection('tag16h5', 1.15, 1);
+      if (reverse) alias.corners.reverse();
+      alias.corners.push(...alias.corners.splice(0, start));
+      aliases.push(alias);
+    }
+  }
+  const worker = createWorker({
+    squareDetections: [detection('TriOrb512', 1, 21)],
+    aprilDetections: aliases,
+  });
+  const reply = await worker.detect(1, 'all');
+  assert.deepEqual(reply.detections.map(tag => [tag.family, tag.id, tag.corners]), [
+    ['TriOrb512', 21, [[1, 2], [3, 2], [3, 4], [1, 4]]],
+  ]);
+});
+
+test('reversed quads must match all four corners and preserve other instances', async () => {
+  const nearby = detection('tag16h5', 1, 7);
+  nearby.corners[0].x -= 0.21;
+  nearby.corners.reverse();
+  const touching = detection('tag16h5', 3, 7);
+  touching.corners.reverse();
+  const worker = createWorker({
+    squareDetections: [detection('TriOrb512', 1, 13)],
+    aprilDetections: [nearby, touching, detection('tag16h5', 20, 7)],
+  });
+  const reply = await worker.detect(1, 'all');
+  assert.deepEqual(reply.detections.map(tag => [tag.family, tag.corners[0][0]]), [
+    ['TriOrb512', 1], ['tag16h5', 1], ['tag16h5', 3], ['tag16h5', 20],
+  ]);
+});
+
 test('short AprilTag codes require an exact match when multiple families are selected', async () => {
   const worker = createWorker({
     squareDetections: [detection('DICT_4X4_1000', 50)],

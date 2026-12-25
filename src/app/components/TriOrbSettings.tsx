@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
-import { Pencil, Plus, Trash2 } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { Download, Pencil, Plus, Trash2 } from 'lucide-react';
+import { arcSvg } from '../lib/triOrbArc';
 import { isTagId, validFov, validSize } from '../lib/triOrbPreferences';
 import type { DetectionResult, DetectionSettings } from '../types/detection';
 import { primaryTriOrb } from './TriOrbPosition';
@@ -25,7 +26,10 @@ export function TriOrbSettings({ settings, detections, onChange, onStartCalibrat
   const [fallback, setFallback] = useState(String(triorb.sideMm ?? ''));
   const idValid = /^\d+$/.test(id) && isTagId(Number(id));
   const existing = idValid && triorb.sizesMm[Number(id)] !== undefined;
-  const entries = Object.entries(triorb.sizesMm);
+  const entries = useMemo(() => Object.entries(triorb.sizesMm).map(([tag, mm]) => ({
+    tag, mm,
+    image: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(arcSvg(Number(tag), mm))}`,
+  })), [triorb.sizesMm]);
 
   // Camera metadata and its saved field of view can arrive while settings are open.
   useEffect(() => setAngle(String(triorb.fovDeg)), [triorb.fovDeg]);
@@ -52,8 +56,8 @@ export function TriOrbSettings({ settings, detections, onChange, onStartCalibrat
   return (
     <section className="space-y-3 rounded-2xl border border-amber-300/30 bg-amber-300/[0.06] p-3 text-sm text-white">
       <div className="flex items-center justify-between gap-2">
-        <h3 className="font-semibold text-amber-300">TriOrb 512 測位</h3>
-        <button type="button" className="rounded-lg border border-white/20 px-3 py-2 text-xs"
+        <h3 className="font-semibold text-amber-300 max-[360px]:text-sm">TriOrb 512 Arc</h3>
+        <button type="button" className="shrink-0 rounded-lg border border-white/20 px-3 py-2 text-xs max-[360px]:px-2"
           onClick={() => onChange({ ...settings, families: ['TriOrb512'] })}>TriOrbのみ</button>
       </div>
       <form className="grid grid-cols-[1fr_1.35fr_auto] items-end gap-2"
@@ -82,15 +86,23 @@ export function TriOrbSettings({ settings, detections, onChange, onStartCalibrat
         <p role="alert" className="text-xs text-amber-200">IDは0〜511の整数、一辺は1〜10000 mmで指定してください。</p>
       )}
       {entries.length > 0 ? (
-        <ul aria-label="登録済みのタグ" className="max-h-32 divide-y divide-white/10 overflow-y-auto rounded-lg bg-black/20 px-2 tabular-nums">
-          {entries.map(([tag, mm]) => (
+        <ul aria-label="登録済みのタグ" className="max-h-40 divide-y divide-white/10 overflow-y-auto rounded-lg bg-black/20 pl-2 tabular-nums">
+          {entries.map(({ tag, mm, image }) => (
             <li key={tag} className="flex items-center gap-1">
-              <button type="button" aria-label={`ID ${tag} を編集`} className="flex min-w-0 flex-1 items-center gap-2 py-2.5 text-left"
+              <button type="button" aria-label={`ID ${tag} を編集`} className="flex min-w-0 flex-1 items-center gap-2 py-2 text-left text-xs"
                 onClick={() => { setId(tag); setSize(String(mm)); }}>
-                <span className="w-14 shrink-0 text-amber-200">ID {tag}</span>
-                <span className="flex-1">{mm} mm</span>
-                <Pencil className="size-4 text-white/60" />
+                <img src={image} alt="" loading="lazy" className="size-9 shrink-0" />
+                <span className="min-w-0 flex-1">
+                  <span className="block font-semibold text-amber-200">ID {tag}</span>
+                  <span className="block break-words">{mm} mm</span>
+                </span>
+                <Pencil className="size-4 shrink-0 text-white/60 max-[360px]:hidden" />
               </button>
+              <a href={image} download={`TriOrb-Arc-${tag.padStart(3, '0')}-${mm}mm.svg`}
+                aria-label={`ID ${tag} のSVGを保存`}
+                className="flex items-center gap-1 px-2 py-3 text-xs text-amber-200">
+                <Download className="size-4 max-[360px]:hidden" />SVG
+              </a>
               <button type="button" aria-label={`ID ${tag} を削除`} className="p-2.5 text-white/70"
                 onClick={() => remove(Number(tag))}><Trash2 className="size-4" /></button>
             </li>
@@ -98,7 +110,7 @@ export function TriOrbSettings({ settings, detections, onChange, onStartCalibrat
         </ul>
       ) : <p className="text-xs text-amber-100">測位に使うタグを登録してください。</p>}
       <a className="block text-xs text-amber-200 underline underline-offset-4" href={import.meta.env.BASE_URL + 'TriOrb-512-A4.pdf'}
-        target="_blank" rel="noreferrer">A4テスト用紙（原寸印刷）</a>
+        target="_blank" rel="noreferrer">Arc A4テスト用紙（原寸印刷）</a>
       <div className="space-y-2 border-t border-white/15 pt-3">
         <div className="flex items-center justify-between">
           <h4 className="font-semibold">カメラの画角</h4>
