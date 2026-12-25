@@ -119,7 +119,7 @@ export const PERFORMANCE_PROFILES: Record<PerformanceProfile, PerformanceProfile
   },
   full: {
     label: '全力モード',
-    description: 'カメラの最高解像度と高フレームレートを要求し、検出FPSを表示',
+    description: '高解像度の映像を維持し、検出速度に合わせて探索解像度を自動調整',
     width: 16384,
     height: 16384,
     frameSkip: 1,
@@ -198,7 +198,20 @@ export interface DetectionJob {
   settings: DetectionSettings;
 }
 
+interface NativeRegion {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  family: string;
+  id: number;
+  grayscale: ArrayBuffer;
+}
+
 export interface DetectionWorkerRequest extends DetectionJob {
+  sourceWidth?: number;
+  sourceHeight?: number;
+  regions?: NativeRegion[];
   type: 'detect';
   grayscale: ArrayBuffer;
 }
