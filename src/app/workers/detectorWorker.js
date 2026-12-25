@@ -3,7 +3,7 @@ const SQUARE_TAG_BASE_URL = new URL('../vendor/squaretag/', self.location.href);
 // Keep the WASM and its glue on the same ABI when upgrading an installed PWA.
 function squareAsset(name) {
   const url = new URL(name, SQUARE_TAG_BASE_URL);
-  url.searchParams.set('abi', 'triorb512-v1');
+  url.searchParams.set('abi', 'triorb512-v2');
   return url.href;
 }
 

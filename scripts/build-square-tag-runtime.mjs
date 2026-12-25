@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
-const SOURCE_REVISION = '901fca55090feaea5378b10c67c3a008863258fc';
+const SOURCE_REVISION = '6043abd0b20f15e8af92ff8de050772e534a97f1';
 const OPENCV_REVISION = '0654a42e19215ef25b1d367d822f3c630447e7c7';
 const root = path.resolve('.cache/squaretag');
 const output = path.resolve('public/vendor/squaretag');

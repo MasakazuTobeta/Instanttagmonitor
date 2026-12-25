@@ -10,7 +10,8 @@
 #include <vector>
 #include "aruco3cuda/apriltag/small_cpu/video_detector.hpp"
 #include "aruco3cuda/dictionary.hpp"
-#include "cpu_detector.hpp"
+#include "cpu_video_detector.hpp"
+#include "triorb.hpp"
 #include "triorb_detector.hpp"
 
 namespace {
@@ -22,6 +23,7 @@ const std::array<const char*, 16> dictionaries{
         "DICT_6X6_50", "DICT_6X6_100", "DICT_6X6_250", "DICT_6X6_1000",
         "DICT_7X7_50", "DICT_7X7_100", "DICT_7X7_250", "DICT_7X7_1000"};
 std::unique_ptr<aruco3cuda::apriltag_small_cpu::VideoDetector> video;
+std::unique_ptr<aruco3cuda::cpu::CpuVideoDetector> arc;
 std::array<std::unique_ptr<aruco3cuda::cpu::CpuDetector>, 16> readers;
 // Smaller OpenCV dictionaries are prefixes. Share a scan only when the
 // larger dictionary accepts the same number of corrected bits.
@@ -76,6 +78,7 @@ int st_init() {
     try {
         cv::setNumThreads(1);
         video = std::make_unique<aruco3cuda::apriltag_small_cpu::VideoDetector>();
+        arc.reset();
         readers = {};
         selection = 1;
         focal_px = 0;
@@ -89,6 +92,8 @@ int st_init() {
 void st_reset() {
     if (video)
         video->reset();
+    if (arc)
+        arc->reset();
     invalidate_image();
 }
 int st_set_focal_px(double value) {
@@ -133,8 +138,20 @@ int st_set_families(std::uint32_t mask) {
                 return 0;
             readers[i] = std::move(reader);
         }
-        if (selection != mask && video)
-            video->reset();
+        if ((mask & kTriOrb) && !arc) {
+            auto reader = std::make_unique<aruco3cuda::cpu::CpuVideoDetector>();
+            aruco3cuda::cpu::CpuVideoOptions options;
+            options.refresh_interval_ = 12;
+            options.detector_options_.sampled_square_stride_px_ = 2;
+            aruco3cuda::DetectorConfig arc_config;
+            arc_config.error_correction_rate_ = 1.0;  // Preserve the camera's one-bit tolerance.
+            if (reader->initialize(aruco3cuda::triorb::kName, arc_config, nullptr, options) !=
+                aruco3cuda::Status::kOk)
+                return 0;
+            arc = std::move(reader);
+        }
+        if (selection != mask)
+            st_reset();
         scans = std::move(selected);
         selection = mask;
         return 1;
@@ -171,7 +188,10 @@ const Result* st_detect() {
                 append(out, first, tag.id_, "tag36h11", tag.corners_px_);
         }
         if (selection & kTriOrb) {
-            for (const auto& tag : triorb::detect(gray, focal_px))
+            aruco3cuda::cpu::CpuVideoResult frame;
+            if (!arc || arc->detect(gray, &frame) != aruco3cuda::Status::kOk)
+                return &result;
+            for (const auto& tag : triorb::locate_tags(gray, focal_px, std::move(frame.detections_)))
                 append(out, first, tag.id, "TriOrb512", tag.corners, &tag);
         }
         for (const auto& scan : scans) {
