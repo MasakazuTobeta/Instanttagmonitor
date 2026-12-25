@@ -1,8 +1,10 @@
 import { CheckCircle2, Download, PlusSquare, Settings, Share2, X } from 'lucide-react';
+import { TriOrbSettings } from './TriOrbSettings';
 import { useState } from 'react';
 import { InstallPromptState } from '../lib/useInstallPrompt';
 import {
   areAllRealtimeFamiliesSelected,
+  DetectionResult,
   DetectionSettings,
   getRealtimeDetectorFamilies,
   PERFORMANCE_PROFILES,
@@ -12,12 +14,13 @@ import {
 } from '../types/detection';
 
 interface SettingsPanelProps {
+  detections: DetectionResult[];
   settings: DetectionSettings;
   onSettingsChange: (settings: DetectionSettings) => void;
   installState: InstallPromptState;
 }
 
-export function SettingsPanel({ settings, onSettingsChange, installState }: SettingsPanelProps) {
+export function SettingsPanel({ detections, settings, onSettingsChange, installState }: SettingsPanelProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [showInstallGuide, setShowInstallGuide] = useState(false);
   const selectedFamilies = getRealtimeDetectorFamilies(settings);
@@ -103,7 +106,7 @@ export function SettingsPanel({ settings, onSettingsChange, installState }: Sett
           onClick={() => setIsOpen(false)}
         >
           <div
-            className="max-h-[80vh] w-full max-w-md overflow-hidden rounded-lg bg-gray-900 shadow-2xl"
+            className="flex max-h-[88dvh] w-full flex-col text-white max-w-md overflow-hidden rounded-lg bg-gray-900 shadow-2xl"
             onClick={event => event.stopPropagation()}
           >
             <div className="flex items-center justify-between border-b border-gray-700 p-4">
@@ -117,80 +120,8 @@ export function SettingsPanel({ settings, onSettingsChange, installState }: Sett
               </button>
             </div>
 
-            <div className="max-h-[calc(80vh-80px)] space-y-6 overflow-y-auto p-4">
-              <div className="rounded-lg border border-emerald-400/30 bg-emerald-500/10 p-3 text-sm text-emerald-100">
-                <p>
-                  AprilTag と ArUco を Worker 上の WASM で検出します。family は複数選択でき、
-                  {' '}
-                  <span className="font-mono">ALL</span>
-                  {' '}
-                  でまとめて検出できます。
-                </p>
-              </div>
-
-              <div className="space-y-3 rounded-2xl border border-white/10 bg-white/5 p-4 text-white">
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <h3 className="text-sm font-bold">アプリとして追加</h3>
-                    <p className="mt-1 text-xs leading-5 text-gray-300">{installDescription}</p>
-                  </div>
-                  <div className={`rounded-full px-3 py-1 text-[11px] font-semibold ${
-                    installState.isInstalled
-                      ? 'bg-emerald-500/15 text-emerald-200'
-                      : installState.canPromptInstall
-                        ? 'bg-sky-500/15 text-sky-200'
-                        : 'bg-white/8 text-gray-300'
-                  }`}>
-                    {installState.isInstalled
-                      ? 'Installed'
-                      : installState.canPromptInstall
-                        ? 'Ready'
-                        : 'Manual'}
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={handleInstallAction}
-                  disabled={installState.isInstalled}
-                  className={`flex w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-semibold transition ${
-                    installState.isInstalled
-                      ? 'cursor-default bg-emerald-500/15 text-emerald-200'
-                      : 'bg-white text-gray-950 hover:bg-gray-100'
-                  }`}
-                >
-                  {installState.isInstalled ? (
-                    <CheckCircle2 className="h-4 w-4" />
-                  ) : installState.canPromptInstall ? (
-                    <Download className="h-4 w-4" />
-                  ) : (
-                    <PlusSquare className="h-4 w-4" />
-                  )}
-                  {installButtonLabel}
-                </button>
-
-                {!installState.isInstalled && showInstallGuide && (
-                  <div className="rounded-xl border border-white/8 bg-black/20 p-4 text-sm text-gray-200">
-                    <div className="flex items-center gap-2 text-white">
-                      <Share2 className="h-4 w-4" />
-                      <p className="font-semibold">追加手順</p>
-                    </div>
-                    {installState.isIosLike ? (
-                      <div className="mt-3 space-y-2 text-xs leading-6 text-gray-300">
-                        <p>1. このページのブラウザ共有メニューを開く</p>
-                        <p>2. 「ホーム画面に追加」を選ぶ</p>
-                        <p>3. 名前を確認して「追加」を押す</p>
-                      </div>
-                    ) : (
-                      <div className="mt-3 space-y-2 text-xs leading-6 text-gray-300">
-                        <p>1. ブラウザのメニューを開く</p>
-                        <p>2. 「Install app」または「ホーム画面に追加」を選ぶ</p>
-                        <p>3. 表示された確認ダイアログで追加する</p>
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
+            <div className="min-h-0 space-y-6 overflow-y-auto p-4">
+              <TriOrbSettings key={settings.performanceProfile} settings={settings} detections={detections} onChange={onSettingsChange} />
 
               <div className="space-y-2">
                 <label className="block text-sm font-bold text-white">検出 family</label>
@@ -257,12 +188,68 @@ export function SettingsPanel({ settings, onSettingsChange, installState }: Sett
                 </div>
               </div>
 
-              <div className="rounded-lg border border-blue-500/50 bg-blue-500/20 p-3">
-                <p className="text-sm text-blue-200">
-                  <strong><span className="font-mono">ALL</span> モード:</strong>
-                  {' '}
-                  すべての対応 family を同時に検出します。特定のタグだけに絞りたい場合は、必要な family だけチェックしてください。
-                </p>
+              <div className="space-y-3 rounded-2xl border border-white/10 bg-white/5 p-4 text-white">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <h3 className="text-sm font-bold">アプリとして追加</h3>
+                    <p className="mt-1 text-xs leading-5 text-gray-300">{installDescription}</p>
+                  </div>
+                  <div className={`rounded-full px-3 py-1 text-[11px] font-semibold ${
+                    installState.isInstalled
+                      ? 'bg-emerald-500/15 text-emerald-200'
+                      : installState.canPromptInstall
+                        ? 'bg-sky-500/15 text-sky-200'
+                        : 'bg-white/8 text-gray-300'
+                  }`}>
+                    {installState.isInstalled
+                      ? 'Installed'
+                      : installState.canPromptInstall
+                        ? 'Ready'
+                        : 'Manual'}
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleInstallAction}
+                  disabled={installState.isInstalled}
+                  className={`flex w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-semibold transition ${
+                    installState.isInstalled
+                      ? 'cursor-default bg-emerald-500/15 text-emerald-200'
+                      : 'bg-white text-gray-950 hover:bg-gray-100'
+                  }`}
+                >
+                  {installState.isInstalled ? (
+                    <CheckCircle2 className="h-4 w-4" />
+                  ) : installState.canPromptInstall ? (
+                    <Download className="h-4 w-4" />
+                  ) : (
+                    <PlusSquare className="h-4 w-4" />
+                  )}
+                  {installButtonLabel}
+                </button>
+
+                {!installState.isInstalled && showInstallGuide && (
+                  <div className="rounded-xl border border-white/8 bg-black/20 p-4 text-sm text-gray-200">
+                    <div className="flex items-center gap-2 text-white">
+                      <Share2 className="h-4 w-4" />
+                      <p className="font-semibold">追加手順</p>
+                    </div>
+                    {installState.isIosLike ? (
+                      <div className="mt-3 space-y-2 text-xs leading-6 text-gray-300">
+                        <p>1. このページのブラウザ共有メニューを開く</p>
+                        <p>2. 「ホーム画面に追加」を選ぶ</p>
+                        <p>3. 名前を確認して「追加」を押す</p>
+                      </div>
+                    ) : (
+                      <div className="mt-3 space-y-2 text-xs leading-6 text-gray-300">
+                        <p>1. ブラウザのメニューを開く</p>
+                        <p>2. 「Install app」または「ホーム画面に追加」を選ぶ</p>
+                        <p>3. 表示された確認ダイアログで追加する</p>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
 

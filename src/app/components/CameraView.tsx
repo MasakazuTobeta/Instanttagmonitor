@@ -190,6 +190,8 @@ export function CameraView({
         workerBusyRef.current = false;
         lastBackendRef.current = 'unavailable';
         clearDetectionHistory();
+        clearCanvas();
+        onDetectionUpdate(EMPTY_DETECTIONS, 'unavailable');
         setPipelineLabel('Detector unavailable');
         workerRef.current?.terminate();
         workerRef.current = null;
@@ -457,9 +459,11 @@ export function CameraView({
 
     detections.forEach(detection => {
       const isArUco = detection.tagType === 'ArUco';
-      const color = isArUco ? '#38bdf8' : '#22c55e';
+      const isTriOrb = detection.tagType === 'TriOrb';
+      const color = isTriOrb ? '#fbbf24' : isArUco ? '#38bdf8' : '#22c55e';
       ctx.strokeStyle = color;
-      ctx.lineWidth = 3;
+      const scale = isTriOrb ? Math.max(1, Math.min(ctx.canvas.width, ctx.canvas.height) / 540) : 1;
+      ctx.lineWidth = 3 * scale;
       ctx.beginPath();
       detection.corners.forEach((corner, index) => {
         if (index === 0) {
@@ -474,9 +478,33 @@ export function CameraView({
       ctx.fillStyle = color;
       detection.corners.forEach(corner => {
         ctx.beginPath();
-        ctx.arc(corner[0], corner[1], 4, 0, 2 * Math.PI);
+        ctx.arc(corner[0], corner[1], 4 * scale, 0, 2 * Math.PI);
         ctx.fill();
       });
+
+      if (isTriOrb) {
+        // object-cover crops both the canvas and video. Keep the label in the visible area.
+        const { width: w, height: h, clientWidth, clientHeight } = ctx.canvas;
+        const fit = Math.max(clientWidth / w, clientHeight / h) || 1;
+        const cropX = (w - clientWidth / fit) / 2;
+        const cropY = (h - clientHeight / fit) / 2;
+        const left = Math.min(...detection.corners.map(([x]) => x));
+        const top = Math.min(...detection.corners.map(([, y]) => y));
+        const distance = detection.position?.distanceMm;
+        const label = distance ? `ID ${detection.id} · ≈${Math.round(distance)} mm` : `TriOrb ${detection.id}`;
+        ctx.save();
+        ctx.font = `bold ${12 * scale}px sans-serif`;
+        const width = ctx.measureText(label).width + 14 * scale;
+        const x = Math.max(cropX, Math.min(left, w - cropX - width));
+        const y = Math.max(cropY, Math.min(top - 27 * scale, h - cropY - 24 * scale));
+        ctx.fillStyle = 'rgba(8, 10, 14, 0.87)';
+        ctx.fillRect(x, y, width, 24 * scale);
+        ctx.fillStyle = color;
+        ctx.textBaseline = 'middle';
+        ctx.fillText(label, x + 7 * scale, y + 12 * scale);
+        ctx.restore();
+        return;
+      }
 
       const anchorX = detection.corners[0][0];
       const anchorY = detection.corners[0][1] - 52;

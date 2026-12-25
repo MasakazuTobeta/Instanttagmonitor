@@ -1,3 +1,4 @@
+import { TriOrbPosition } from './TriOrbPosition';
 import { useState } from 'react';
 import {
   Camera,
@@ -189,21 +190,22 @@ export function ControlPanel({
                           key={`${detection.id}-${index}`}
                           className="rounded-2xl border border-white/[0.08] bg-white/[0.06] p-3"
                         >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-mono text-sm text-emerald-300">ID {detection.id}</span>
-                            <span className="text-[11px] text-white/[0.38]">#{index + 1}</span>
-                          </div>
-                          <p className="mt-1 text-sm text-white/[0.75]">
-                            {detection.family ?? 'Unknown family'}
-                          </p>
+                          {detection.tagType === 'TriOrb' ? (
+                            <TriOrbPosition detection={detection} details />
+                          ) : (
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                              <span className="font-mono text-emerald-300">ID {detection.id}</span>
+                              <span>{detection.family}</span>
+                            </div>
+                          )}
                         </div>
                       ))}
                     </div>
                   ) : (
                     <p className="mt-3 text-sm leading-6 text-white/[0.55]">
                       {realtimeFamilies.length === 1
-                        ? <>いまは結果なしです。<span className="font-mono">{realtimeFamilies[0]}</span> を正面から映して、緑の枠が出るまで少し待ってください。</>
-                        : 'いまは結果なしです。選択中のタグを正面から映して、緑の枠が出るまで少し待ってください。'}
+                        ? <>いまは結果なしです。<span className="font-mono">{realtimeFamilies[0]}</span> を正面から映して、枠が出るまで少し待ってください。</>
+                        : 'いまは結果なしです。選択中のタグを正面から映して、枠が出るまで少し待ってください。'}
                     </p>
                   )}
                 </div>
