@@ -1,4 +1,5 @@
 import { CheckCircle2, Download, PlusSquare, Settings, Share2, X } from 'lucide-react';
+import { familyLabel } from '../lib/triOrbPreferences';
 import { TriOrbSettings } from './TriOrbSettings';
 import { useState } from 'react';
 import { InstallPromptState } from '../lib/useInstallPrompt';
@@ -158,7 +159,7 @@ export function SettingsPanel({ onStartCalibration, detections, settings, onSett
                         className="h-4 w-4 rounded text-green-500"
                       />
                       <div>
-                        <div className="font-mono text-sm text-white">{family}</div>
+                        <div className="font-mono text-sm text-white">{familyLabel(family)}</div>
                         <div className="text-xs text-gray-400">
                           {isAllFamiliesSelected ? 'ALL に含まれています' : 'この family を検出対象に含めます'}
                         </div>

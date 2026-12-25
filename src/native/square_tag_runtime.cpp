@@ -11,11 +11,23 @@
 #include "aruco3cuda/apriltag/small_cpu/video_detector.hpp"
 #include "aruco3cuda/dictionary.hpp"
 #include "cpu_video_detector.hpp"
-#include "triorb.hpp"
 #include "triorb_detector.hpp"
 
 namespace {
-constexpr std::uint32_t kTriOrb = 1U << 23;
+struct ArcFamily {
+    std::uint32_t mask;
+    const char* name;
+    const char* dictionary;
+    const aruco3cuda::DictionaryTable* table = nullptr;
+    std::unique_ptr<aruco3cuda::cpu::CpuVideoDetector> reader;
+};
+// Keep the original 6x6 worker ID and bit position.
+std::array<ArcFamily, 3> arcs{{
+    {1U << 23, "TriOrb512", "DICT_TRIORB_ARC_6X6"},
+    {1U << 24, "TriOrb_Arc_5x5", "DICT_TRIORB_ARC_5X5"},
+    {1U << 25, "TriOrb_Arc_7x7", "DICT_TRIORB_ARC_7X7"},
+}};
+constexpr std::uint32_t kTriOrb = ((1U << arcs.size()) - 1) << 23;
 constexpr std::uint32_t kSupported = 1U | kTriOrb | (((1U << 16) - 1) << 7);
 const std::array<const char*, 16> dictionaries{
         "DICT_4X4_50", "DICT_4X4_100", "DICT_4X4_250", "DICT_4X4_1000",
@@ -23,7 +35,6 @@ const std::array<const char*, 16> dictionaries{
         "DICT_6X6_50", "DICT_6X6_100", "DICT_6X6_250", "DICT_6X6_1000",
         "DICT_7X7_50", "DICT_7X7_100", "DICT_7X7_250", "DICT_7X7_1000"};
 std::unique_ptr<aruco3cuda::apriltag_small_cpu::VideoDetector> video;
-std::unique_ptr<aruco3cuda::cpu::CpuVideoDetector> arc;
 std::array<std::unique_ptr<aruco3cuda::cpu::CpuDetector>, 16> readers;
 // Smaller OpenCV dictionaries are prefixes. Share a scan only when the
 // larger dictionary accepts the same number of corrected bits.
@@ -78,7 +89,8 @@ int st_init() {
     try {
         cv::setNumThreads(1);
         video = std::make_unique<aruco3cuda::apriltag_small_cpu::VideoDetector>();
-        arc.reset();
+        for (auto& arc : arcs)
+            arc.reader.reset();
         readers = {};
         selection = 1;
         focal_px = 0;
@@ -92,8 +104,9 @@ int st_init() {
 void st_reset() {
     if (video)
         video->reset();
-    if (arc)
-        arc->reset();
+    for (auto& arc : arcs)
+        if (arc.reader)
+            arc.reader->reset();
     invalidate_image();
 }
 int st_set_focal_px(double value) {
@@ -138,17 +151,22 @@ int st_set_families(std::uint32_t mask) {
                 return 0;
             readers[i] = std::move(reader);
         }
-        if ((mask & kTriOrb) && !arc) {
+        for (auto& arc : arcs) {
+            if (!(mask & arc.mask) || arc.reader)
+                continue;
+            arc.table = aruco3cuda::find_builtin_dictionary(arc.dictionary);
+            if (!arc.table)
+                return 0;
             auto reader = std::make_unique<aruco3cuda::cpu::CpuVideoDetector>();
             aruco3cuda::cpu::CpuVideoOptions options;
             options.refresh_interval_ = 12;
             options.detector_options_.sampled_square_stride_px_ = 2;
             aruco3cuda::DetectorConfig arc_config;
             arc_config.error_correction_rate_ = 1.0;  // Preserve the camera's one-bit tolerance.
-            if (reader->initialize(aruco3cuda::triorb::kName, arc_config, nullptr, options) !=
+            if (reader->initialize(arc.dictionary, arc_config, nullptr, options) !=
                 aruco3cuda::Status::kOk)
                 return 0;
-            arc = std::move(reader);
+            arc.reader = std::move(reader);
         }
         if (selection != mask)
             st_reset();
@@ -187,12 +205,14 @@ const Result* st_detect() {
             for (const auto& tag : video->detect(gray))
                 append(out, first, tag.id_, "tag36h11", tag.corners_px_);
         }
-        if (selection & kTriOrb) {
+        for (const auto& arc : arcs) {
+            if (!(selection & arc.mask))
+                continue;
             aruco3cuda::cpu::CpuVideoResult frame;
-            if (!arc || arc->detect(gray, &frame) != aruco3cuda::Status::kOk)
+            if (!arc.reader || arc.reader->detect(gray, &frame) != aruco3cuda::Status::kOk)
                 return &result;
-            for (const auto& tag : triorb::locate_tags(gray, focal_px, std::move(frame.detections_)))
-                append(out, first, tag.id, "TriOrb512", tag.corners, &tag);
+            for (const auto& tag : triorb::locate_tags(gray, focal_px, *arc.table, std::move(frame.detections_)))
+                append(out, first, tag.id, arc.name, tag.corners, &tag);
         }
         for (const auto& scan : scans) {
             const auto i = scan.reader;

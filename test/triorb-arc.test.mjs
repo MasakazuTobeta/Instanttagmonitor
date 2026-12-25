@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import codes from '../src/native/triorb512.json' with { type: 'json' };
+import codes5 from '../src/native/triorb5.json' with { type: 'json' };
+import codes7 from '../src/native/triorb7.json' with { type: 'json' };
+import codes6 from '../src/native/triorb512.json' with { type: 'json' };
 import { arcPath, arcSvg } from '../src/app/lib/triOrbArc.js';
 
 test('the black side sets the physical size, with one clear module on each edge', () => {
@@ -25,16 +27,16 @@ test('only valid numeric IDs and side lengths are accepted', () => {
 
 // A 0.39-cell arc cannot reach a cell-center scan line. Count the straight
 // boundary crossings on each row to recover the payload under even-odd fill.
-function readPayload(path) {
-  const cells = Array(36).fill(0);
+function readPayload(path, side) {
+  const cells = Array(side * side).fill(0);
   for (const contour of path.split('Z').filter(Boolean)) {
     const vertices = contour.split(/[MLC]/).slice(1).map(p => p.split(' ').slice(-2).map(Number));
     let [prevX, prevY] = vertices.at(-1);
     for (const [x, y] of vertices) {
       if (prevX === x) {
-        for (let row = 1; row <= 6; row++) {
+        for (let row = 1; row <= side; row++) {
           if ((prevY > row + 0.5) === (y > row + 0.5)) continue;
-          for (let col = x; col <= 6; col++) cells[(row - 1) * 6 + col - 1] ^= 1;
+          for (let col = x; col <= side; col++) cells[(row - 1) * side + col - 1] ^= 1;
         }
       }
       [prevX, prevY] = [x, y];
@@ -43,17 +45,28 @@ function readPayload(path) {
   return cells.join('');
 }
 
-test('all 512 Arc tags preserve cell centers and unrounded diagonal junctions', () => {
-  assert.equal(codes.length, 512);
-  codes.forEach((bits, id) => {
-    const path = arcPath(id);
-    assert.equal(readPayload(path), bits, `ID ${id}`);
-    for (let i = 0; i < 29; i++) {
-      if (i % 6 === 5 || bits[i] !== bits[i + 7] ||
-          bits[i + 1] !== bits[i + 6] || bits[i] === bits[i + 1]) continue;
-      const junction = new RegExp(`[ML]${2 + i % 6} ${2 + Math.floor(i / 6)}(?=[MLZ])`, 'g');
-      assert.equal(path.match(junction)?.length, 2, `ID ${id}, junction ${i}`);
-    }
+for (const [family, codes, side] of [
+  ['TriOrb_Arc_5x5', codes5, 5],
+  ['TriOrb512', codes6, 6],
+  ['TriOrb_Arc_7x7', codes7, 7],
+]) {
+  test(`${family} preserves physical size, cell centers and diagonal junctions`, () => {
+    assert.throws(() => arcPath(codes.length, family), RangeError);
+    const svg = arcSvg(codes.length - 1, (side + 2) * 10, family);
+    assert.ok(svg.includes(`width="${(side + 4) * 10}mm"`));
+    codes.forEach((bits, id) => {
+      const path = arcPath(id, family);
+      assert.equal(readPayload(path, side), bits, `ID ${id}`);
+      for (let i = 0; i < bits.length - side - 1; i++) {
+        if (i % side === side - 1 || bits[i] !== bits[i + side + 1] ||
+            bits[i + 1] !== bits[i + side] || bits[i] === bits[i + 1]) continue;
+        const junction = new RegExp(`[ML]${2 + i % side} ${2 + Math.floor(i / side)}(?=[MLZ])`, 'g');
+        assert.equal(path.match(junction)?.length, 2, `ID ${id}, junction ${i}`);
+      }
+    });
   });
+}
+
+test('the default dictionary remains the original Arc sheet', () => {
   assert.ok(arcPath(0).startsWith('M1.61 1C1.8254 1 2 1.1746 2 1.39'));
 });

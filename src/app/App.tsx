@@ -7,6 +7,7 @@ import { ControlPanel } from './components/ControlPanel';
 import { SettingsPanel } from './components/SettingsPanel';
 import { useInstallPrompt } from './lib/useInstallPrompt';
 import {
+  TRIORB_FAMILIES,
   CameraSource,
   CameraStatus,
   DetectionResult,
@@ -34,7 +35,7 @@ export default function App() {
     triorb: { ...preferences.sizes(), fovDeg: DEFAULT_FOV_DEG },
   }));
   const cameraSettings = useMemo<DetectionSettings>(() => calibrating
-    ? { ...settings, families: ['TriOrb512'], triorb: { ...settings.triorb, calibrating: true } }
+    ? { ...settings, families: [...TRIORB_FAMILIES], triorb: { ...settings.triorb, calibrating: true } }
     : settings, [settings, calibrating]);
 
   useEffect(() => {
@@ -56,8 +57,8 @@ export default function App() {
     const persisted = preferences.saveFov(source.key, fovDeg);
     setSettings(prev => ({
       ...prev,
-      families: prev.families === 'all' || prev.families.includes('TriOrb512')
-        ? prev.families : [...prev.families, 'TriOrb512'],
+      families: prev.families === 'all' || prev.families.some(family => family.startsWith('TriOrb'))
+        ? prev.families : [...prev.families, ...TRIORB_FAMILIES],
       triorb: { ...prev.triorb, fovDeg },
     }));
     setCalibrating(false);

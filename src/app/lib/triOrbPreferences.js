@@ -2,8 +2,28 @@ const sizesKey = 'triorb.sizes.v1';
 const fovPrefix = 'triorb.fov.v1.';
 const sheet = { 16: 120, 256: 64, 511: 48 };
 
-export function isTagId(value) {
-  return Number.isInteger(value) && value >= 0 && value <= 511;
+export const arcFamilies = {
+  TriOrb_Arc_5x5: { side: 5, count: 256 },
+  TriOrb512: { side: 6, count: 512 },
+  TriOrb_Arc_7x7: { side: 7, count: 2048 },
+};
+
+export function familyLabel(family) {
+  return family === 'TriOrb512' ? 'TriOrb_Arc_6x6' : family;
+}
+
+// Numeric keys on existing installations refer to the original 6x6 print sheet.
+export function sizeKey(family, id) {
+  return family === 'TriOrb512' ? String(id) : `${family}:${id}`;
+}
+
+export function isTagId(value, family = 'TriOrb512') {
+  return Number.isInteger(value) && value >= 0 && value < arcFamilies[family]?.count;
+}
+
+function validKey(key) {
+  const [family, id] = key.includes(':') ? key.split(':') : ['TriOrb512', key];
+  return isTagId(Number(id), family) && sizeKey(family, Number(id)) === key;
 }
 
 export function validSize(value) {
@@ -42,7 +62,7 @@ export function createPreferences() {
         return { sizesMm: { ...sheet }, sideMm: null };
       }
       const entries = Object.entries(data.sizesMm).filter(([id, size]) =>
-        isTagId(Number(id)) && String(Number(id)) === id && validSize(size));
+        validKey(id) && validSize(size));
       return { sizesMm: Object.fromEntries(entries), sideMm: validSize(data.sideMm) ? data.sideMm : null };
     },
     saveSizes({ sizesMm, sideMm }) {

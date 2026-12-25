@@ -2,6 +2,7 @@
 #pragma once
 
 #include "cpu_detector.hpp"
+#include "aruco3cuda/dictionary.hpp"
 
 #include <optional>
 #include <vector>
@@ -22,5 +23,6 @@ struct Detection {
 };
 
 std::vector<Detection> locate_tags(const cv::Mat& gray, double focal_px,
+                                   const aruco3cuda::DictionaryTable& table,
                                    aruco3cuda::cpu::CpuResult tags);
 }  // namespace triorb

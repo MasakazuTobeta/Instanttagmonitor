@@ -1,3 +1,4 @@
+import { familyLabel } from '../lib/triOrbPreferences';
 import { RecordingControl } from './RecordingControl';
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -510,7 +511,8 @@ export function CameraView({
         const left = Math.min(...detection.corners.map(([x]) => x));
         const top = Math.min(...detection.corners.map(([, y]) => y));
         const distance = detection.position?.distanceMm;
-        const label = distance ? `ID ${detection.id} · ≈${Math.round(distance)} mm` : `TriOrb ${detection.id}`;
+        const grid = familyLabel(detection.family)?.split('_').at(-1);
+        const label = `${grid} · ID ${detection.id}` + (distance ? ` · ≈${Math.round(distance)} mm` : '');
         ctx.save();
         ctx.font = `bold ${12 * scale}px sans-serif`;
         const width = ctx.measureText(label).width + 14 * scale;

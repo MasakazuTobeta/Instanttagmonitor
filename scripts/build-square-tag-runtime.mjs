@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
-const SOURCE_REVISION = '6043abd0b20f15e8af92ff8de050772e534a97f1';
+const SOURCE_REVISION = '83bc2dd3b19f9a422b9dbe267ed0175806b34b26';
 const OPENCV_REVISION = '0654a42e19215ef25b1d367d822f3c630447e7c7';
 const root = path.resolve('.cache/squaretag');
 const output = path.resolve('public/vendor/squaretag');
@@ -24,7 +24,13 @@ async function download(url, archive, destination) {
 async function main() {
   run('emcc', ['--version']);
   mkdirSync(root, { recursive: true });
-  if (!existsSync(path.join(source, 'cpu/cpu_detector.cpp'))) {
+  if (process.env.SQUARETAG_GIT_DIR) {
+    // Archive the pinned tree so local edits cannot leak into the binary.
+    const archive = path.join(root, 'source.tar');
+    run('git', ['-C', process.env.SQUARETAG_GIT_DIR, 'archive', '-o', archive, SOURCE_REVISION]);
+    mkdirSync(source, { recursive: true });
+    run('tar', ['-xf', archive, '-C', source]);
+  } else if (!existsSync(path.join(source, 'cpu/cpu_detector.cpp'))) {
     await download(`https://codeload.github.com/MasakazuTobeta/ArUco3-CUDA/tar.gz/${SOURCE_REVISION}`,
       path.join(root, 'source.tar.gz'), source);
   }
